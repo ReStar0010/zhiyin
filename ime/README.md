@@ -111,7 +111,7 @@ it in `data/corpora/ptt/`); `server.log` records each step's time.
 | `\`                      | commit, then 、                                                                                                                                    | 、                                                                                                          |
 | Shift+letter             | commit, then start an English word                                                                                                                 | start an English word (Rust, DMA, Qwen3); letters and digits stay English until space, punctuation or Enter |
 | Tab in an English word   | as typed → lowercase → uppercase (Shift-Tab: back); Enter, space or punctuation commits that form. Tab no longer reaches the app here: Enter first |                                                                                                             |
-| Caps Lock on             | English: keys pass through                                                                                                                         |                                                                                                             |
+| Caps Lock                | with macOS "Use the Caps Lock key to switch to and from ABC" on, a tap switches between 知音 and ABC (committing first); while Caps Lock is on, keys pass through |                                                                                                             |
 
 ## Settings
 

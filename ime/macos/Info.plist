@@ -28,6 +28,8 @@
 	<string>org.zhiyin.inputmethod.Zhiyin_Connection</string>
 	<key>InputMethodServerControllerClass</key>
 	<string>ZhiyinInputController</string>
+	<key>TICapsLockLanguageSwitchCapable</key>
+	<true/>
 	<key>TISInputSourceID</key>
 	<string>org.zhiyin.inputmethod.Zhiyin</string>
 	<key>TISIntendedLanguage</key>
