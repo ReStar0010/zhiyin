@@ -70,15 +70,17 @@ case "$USER_NAME" in
     stopped=
     # The daemon writes its pid into its lock file: stop that one first, if
     # it still runs ime/server.py (the pid may since belong to another process).
-    lockfile="$USER_HOME/Library/Application Support/Zhiyin/engine.sock.lock"
-    if [ -n "$USER_HOME" ] && [ -f "$lockfile" ]; then
-      pid="$(tr -cd '0-9' < "$lockfile" | head -c 10)"
-      if [ -n "$pid" ] && ps -p "$pid" -o command= 2>/dev/null | grep -q 'ime/server\.py' \
-         && [ "$(ps -p "$pid" -o uid= 2>/dev/null | tr -d ' ')" = "$USER_ID" ]; then
-        kill -TERM "$pid" 2>/dev/null && stopped=1
+    for dir in Zhiyin BestJuein; do
+      lockfile="$USER_HOME/Library/Application Support/$dir/engine.sock.lock"
+      if [ -n "$USER_HOME" ] && [ -f "$lockfile" ]; then
+        pid="$(tr -cd '0-9' < "$lockfile" | head -c 10)"
+        if [ -n "$pid" ] && ps -p "$pid" -o command= 2>/dev/null | grep -q 'ime/server\.py' \
+           && [ "$(ps -p "$pid" -o uid= 2>/dev/null | tr -d ' ')" = "$USER_ID" ]; then
+          kill -TERM "$pid" 2>/dev/null && stopped=1
+        fi
       fi
-    fi
-    if pkill -i -TERM -u "$USER_ID" -f "$DEV_DAEMON"; then
+    done
+    if pkill -TERM -i -u "$USER_ID" -f "$DEV_DAEMON"; then
       stopped=1
     fi
     if [ -n "$stopped" ]; then
