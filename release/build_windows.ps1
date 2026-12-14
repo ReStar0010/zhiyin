@@ -218,8 +218,8 @@ Write-Output "== 設定登入自動啟動並啟動背景排序引擎"
 $pythonw = Join-Path $InstallDir "python\pythonw.exe"
 $server = Join-Path $InstallDir "engine\ime\server.py"
 $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
-Set-ItemProperty -Path $runKey -Name "ZhiyinEngine" -Value "`"$pythonw`" -I -B `"$server`" --redirect-output"
-Start-Process -FilePath $pythonw -ArgumentList "-I", "-B", "`"$server`"", "--redirect-output" -WindowStyle Hidden
+Set-ItemProperty -Path $runKey -Name "ZhiyinEngine" -Value "`"$pythonw`" -I -B -X utf8 `"$server`" --redirect-output"
+Start-Process -FilePath $pythonw -ArgumentList "-I", "-B", "-X", "utf8", "`"$server`"", "--redirect-output" -WindowStyle Hidden
 
 Write-Output ""
 Write-Output "安裝完成！請重新啟動 PIME（或重新登入 Windows），再到 Windows 語言設定加入「知音 (Zhiyin)」。"
@@ -305,10 +305,10 @@ assert os.path.isfile(engine.GGUF_MODEL) and os.path.isfile(engine.NGRAM)
 assert hasattr(llama_cpp.llama_context_default_params(), 'kv_unified')
 print('smoke test OK:', engine.DATA, '| llama-cpp-python', llama_cpp.__version__)
 "@
-        & $Py -I -B -c $SmokeCode
+        & $Py -I -B -X utf8 -c $SmokeCode
         if ($LASTEXITCODE -ne 0) { throw "smoke test failed" }
         foreach ($f in @("server.py", "sync.py", "settings.py")) {
-            & $Py -I -B (Join-Path $Engine "ime\$f") --help | Out-Null
+            & $Py -I -B -X utf8 (Join-Path $Engine "ime\$f") --help | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "bundled ime\$f failed --help" }
         }
     } finally {

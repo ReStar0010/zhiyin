@@ -115,7 +115,8 @@ rm -rf "$STDLIB"/{test,idlelib,tkinter,turtledemo,ensurepip,lib2to3,pydoc_data} 
 find "$STAGE/python/lib" -maxdepth 1 -name '*.a' -delete
 find "$STAGE/python/bin" -mindepth 1 ! -name python3 ! -name "python$PYVER" -delete
 find "$STDLIB" -type d \( -name tests -o -name test \) -prune -exec rm -rf {} +
-find "$STAGE/python" \( -name __pycache__ -type d -prune -exec rm -rf {} + \) -o \( -name '*.py[co]' -delete \)
+find "$STAGE/python" -name __pycache__ -type d -prune -exec rm -rf {} +
+find "$STAGE/python" -name '*.py[co]' -delete
 
 # --- Engine ----------------------------------------------------------------
 ENGINE="$STAGE/engine"
