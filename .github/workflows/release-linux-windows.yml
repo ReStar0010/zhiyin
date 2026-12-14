@@ -1,0 +1,167 @@
+name: Build Linux & Windows Release Bundles
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (leave empty to use release/VERSION)"
+        required: false
+        default: ""
+      data_bundle_url:
+        description: "URL to zhiyin-data-bundle.tar.gz (built by release/pack_data.sh)"
+        required: true
+      data_bundle_sha256:
+        description: "Optional expected SHA-256 of zhiyin-data-bundle.tar.gz"
+        required: false
+        default: ""
+      release_tag:
+        description: "Optional existing GitHub Release tag (e.g. v0.1.11) to upload assets to"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build Linux x86_64 bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake build-essential
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache llama-cpp-python wheel
+        id: wheel-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/zhiyin-wheels
+          key: wheel-linux-py312-${{ hashFiles('release/requirements-llama.txt') }}
+
+      - name: Build llama-cpp-python wheel if not cached
+        run: |
+          mkdir -p ~/.cache/zhiyin-wheels
+          if [ "${{ steps.wheel-cache.outputs.cache-hit }}" != "true" ]; then
+            python -m pip wheel --wheel-dir ~/.cache/zhiyin-wheels -r release/requirements-llama.txt
+          fi
+
+      - name: Download and extract runtime data bundle
+        env:
+          DATA_URL: ${{ inputs.data_bundle_url }}
+          DATA_SHA: ${{ inputs.data_bundle_sha256 }}
+        run: |
+          curl -fL --retry 3 -o /tmp/zhiyin-data-bundle.tar.gz "$DATA_URL"
+          if [ -n "$DATA_SHA" ]; then
+            echo "$DATA_SHA  /tmp/zhiyin-data-bundle.tar.gz" | sha256sum -c -
+          fi
+          tar -xzf /tmp/zhiyin-data-bundle.tar.gz -C .
+          rm -f /tmp/zhiyin-data-bundle.tar.gz
+
+      - name: Build Linux standalone archive
+        env:
+          REQ_VERSION: ${{ inputs.version }}
+        run: |
+          if [ -n "$REQ_VERSION" ]; then
+            bash release/build_linux.sh "$REQ_VERSION" --wheel-dir ~/.cache/zhiyin-wheels
+          else
+            bash release/build_linux.sh --wheel-dir ~/.cache/zhiyin-wheels
+          fi
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhiyin-linux-x86_64
+          path: |
+            build/dist/zhiyin-*-linux-x86_64.tar.gz
+            build/dist/zhiyin-*-linux-x86_64.tar.gz.sha256
+
+      - name: Attach to GitHub Release (if release_tag given)
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release upload "$TAG" \
+            build/dist/zhiyin-*-linux-x86_64.tar.gz \
+            build/dist/zhiyin-*-linux-x86_64.tar.gz.sha256 \
+            --clobber
+
+  build-windows:
+    name: Build Windows x64 bundle
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache llama-cpp-python wheel
+        id: wheel-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.LOCALAPPDATA }}\zhiyin-wheels
+          key: wheel-windows-py312-${{ hashFiles('release/requirements-llama.txt') }}
+
+      - name: Build llama-cpp-python wheel if not cached
+        shell: pwsh
+        run: |
+          $wheelDir = Join-Path $env:LOCALAPPDATA "zhiyin-wheels"
+          New-Item -ItemType Directory -Force -Path $wheelDir | Out-Null
+          if ("${{ steps.wheel-cache.outputs.cache-hit }}" -ne "true") {
+            python -m pip wheel --wheel-dir $wheelDir -r release/requirements-llama.txt
+          }
+
+      - name: Download and extract runtime data bundle
+        shell: pwsh
+        env:
+          DATA_URL: ${{ inputs.data_bundle_url }}
+          DATA_SHA: ${{ inputs.data_bundle_sha256 }}
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP "zhiyin-data-bundle.tar.gz"
+          curl.exe -fL --retry 3 -o $tmp $env:DATA_URL
+          if ($env:DATA_SHA) {
+            $actual = (Get-FileHash -Algorithm SHA256 -Path $tmp).Hash.ToLowerInvariant()
+            if ($actual -ne $env:DATA_SHA.ToLowerInvariant()) {
+              throw "Data bundle SHA-256 mismatch: $actual != $($env:DATA_SHA)"
+            }
+          }
+          tar -xzf $tmp -C .
+          Remove-Item -Force $tmp
+
+      - name: Build Windows standalone archive
+        shell: pwsh
+        env:
+          REQ_VERSION: ${{ inputs.version }}
+        run: |
+          $wheelDir = Join-Path $env:LOCALAPPDATA "zhiyin-wheels"
+          if ($env:REQ_VERSION) {
+            pwsh -File release/build_windows.ps1 -Version $env:REQ_VERSION -WheelDir $wheelDir
+          } else {
+            pwsh -File release/build_windows.ps1 -WheelDir $wheelDir
+          }
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhiyin-windows-x64
+          path: |
+            build/dist/Zhiyin-*-windows-x64.zip
+            build/dist/Zhiyin-*-windows-x64.zip.sha256
+
+      - name: Attach to GitHub Release (if release_tag given)
+        if: inputs.release_tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          $files = Get-ChildItem "build\dist\Zhiyin-*-windows-x64.zip*" | ForEach-Object { $_.FullName }
+          gh release upload $env:TAG @files --clobber

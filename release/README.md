@@ -154,3 +154,36 @@ Z="/Library/Input Methods/Zhiyin.app/Contents/Resources"
 unless `--purge`, which also deletes a typing log kept at a path of its own
 (`settings.py log PATH`) with its monthly files. A sync folder is never
 touched: with sync on, the learned counts stay there.
+
+## Linux & Windows standalone bundles
+
+Linux (`x86_64`, IBus) and Windows (`x64`, PIME / TSF) use the same bundled
+layout as macOS (`python/`, `engine/` with `BUNDLED`, `data/` with the Q4_K_M
+GGUF model instead of MLX), built with `python-build-standalone` 3.12 and
+pre-compiled `llama-cpp-python` CPU wheels so end users need no compiler or
+Python setup:
+
+- **Linux (`release/build_linux.sh`)**: produces
+  `build/dist/zhiyin-<VERSION>-linux-x86_64.tar.gz` containing one-command
+  `install.sh` (installs to `/opt/zhiyin`, registers `/usr/share/ibus/component/zhiyin.xml`,
+  and enables `zhiyin-engine.service`) and `uninstall.sh [--purge]`.
+- **Windows (`release/build_windows.ps1`)**: produces
+  `build/dist/Zhiyin-<VERSION>-windows-x64.zip` containing double-clickable
+  `install.bat` / `install.ps1` (installs to `C:\Program Files\Zhiyin`,
+  registers 知音 in PIME, and adds the `ZhiyinEngine` login entry) and
+  `uninstall.bat` / `uninstall.ps1 [-Purge]`.
+
+### Building Linux & Windows releases on GitHub Actions
+
+1. Pack the public runtime data once from a machine that has `data/` and
+   `data/models/qwen3-0.6b-base-q4_k_m.gguf`:
+   ```bash
+   release/pack_data.sh
+   ```
+   Upload `build/dist/zhiyin-data-bundle.tar.gz` (for example to a dedicated
+   GitHub Release asset) and note its URL and SHA-256.
+2. Run the **Build Linux & Windows Release Bundles** workflow
+   (`.github/workflows/release-linux-windows.yml`) via GitHub Actions
+   `workflow_dispatch`, passing `data_bundle_url`, `data_bundle_sha256`, and
+   optionally `release_tag` (e.g. `v0.1.11`) to attach both archives directly to
+   the release.

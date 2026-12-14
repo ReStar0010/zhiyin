@@ -1,0 +1,105 @@
+name: Cross-platform CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (Ubuntu + IBus + llama.cpp)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install IBus and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake build-essential ibus python3-gi gir1.2-ibus-1.0 xvfb dbus-x11
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache llama-cpp-python wheel
+        id: wheel-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/zhiyin-wheels
+          key: wheel-linux-py312-${{ hashFiles('release/requirements-llama.txt') }}
+
+      - name: Build or install llama.cpp runtime dependencies
+        run: |
+          mkdir -p ~/.cache/zhiyin-wheels
+          if [ "${{ steps.wheel-cache.outputs.cache-hit }}" != "true" ]; then
+            python -m pip wheel --wheel-dir ~/.cache/zhiyin-wheels -r release/requirements-llama.txt
+          fi
+          python -m pip install --no-index --find-links ~/.cache/zhiyin-wheels -r release/requirements-llama.txt
+
+      - name: Run cross-platform test suite
+        run: python -m unittest -v tests/test_cross_platform.py
+
+      - name: Verify IBus front end with system python3-gi under xvfb
+        run: |
+          dbus-run-session xvfb-run -a /usr/bin/python3 -m unittest -v \
+            tests.test_cross_platform.TestIBusImport
+
+      - name: Check shell script syntax
+        run: |
+          sh -n ime/linux/agent.sh
+          sh -n ime/linux/ibus/install.sh
+          bash -n release/build_linux.sh
+
+  windows:
+    name: Windows (TCP daemon + PIME + llama.cpp)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache llama-cpp-python wheel
+        id: wheel-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.LOCALAPPDATA }}\zhiyin-wheels
+          key: wheel-windows-py312-${{ hashFiles('release/requirements-llama.txt') }}
+
+      - name: Build or install llama.cpp runtime dependencies
+        shell: pwsh
+        run: |
+          $wheelDir = Join-Path $env:LOCALAPPDATA "zhiyin-wheels"
+          New-Item -ItemType Directory -Force -Path $wheelDir | Out-Null
+          if ("${{ steps.wheel-cache.outputs.cache-hit }}" -ne "true") {
+            python -m pip wheel --wheel-dir $wheelDir -r release/requirements-llama.txt
+          }
+          python -m pip install --no-index --find-links $wheelDir -r release/requirements-llama.txt
+
+      - name: Run cross-platform test suite (real Windows msvcrt + TCP auth + PIME + llama.cpp)
+        run: python -m unittest -v tests/test_cross_platform.py
+
+      - name: Check PowerShell script syntax
+        shell: pwsh
+        run: |
+          $scripts = @(
+            "ime/windows/agent.ps1",
+            "ime/windows/pime/install.ps1",
+            "release/build_windows.ps1"
+          )
+          foreach ($s in $scripts) {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $s).Path, [ref]$null, [ref]$errors) | Out-Null
+            if ($errors -and $errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error "$s : $_" }
+              exit 1
+            }
+            Write-Output "OK: $s"
+          }

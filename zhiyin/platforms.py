@@ -213,11 +213,20 @@ def start_daemon(repo, restart=False):
         if subprocess.run(["systemctl", "--user", "is-enabled", unit], capture_output=True).returncode == 0:
             subprocess.run(["systemctl", "--user", "restart" if restart else "start", unit], capture_output=True)
             return
-    # The repository's virtual environment (the caller may be another
-    # Python, as the IBus/PIME engine runs under its own), else ours.
+    # Prefer a bundled standalone Python beside `repo` (e.g. /opt/zhiyin/python
+    # or C:\Program Files\Zhiyin\python beside .../engine), then the repository's
+    # virtual environment (the caller may be another Python, as the IBus/PIME
+    # engine runs under its own), else ours.
+    bundled = os.path.join(os.path.dirname(repo), "python", "pythonw.exe") if WINDOWS \
+        else os.path.join(os.path.dirname(repo), "python", "bin", "python3")
     venv = os.path.join(repo, ".venv", "Scripts", "pythonw.exe") if WINDOWS \
         else os.path.join(repo, ".venv", "bin", "python")
-    python = venv if os.path.exists(venv) else sys.executable
+    if os.path.exists(bundled):
+        python = bundled
+    elif os.path.exists(venv):
+        python = venv
+    else:
+        python = sys.executable
     if WINDOWS and python.lower().endswith("python.exe"):
         python = python[: -len("python.exe")] + "pythonw.exe"  # no console window
     flags = 0x00000008 if WINDOWS else 0  # DETACHED_PROCESS
