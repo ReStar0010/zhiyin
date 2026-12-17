@@ -51,7 +51,7 @@ def _healable_prev(ch):
 
 
 class LlamaContextLM:
-    _MAX_PREFIX_CACHE = 192
+    _MAX_PREFIX_CACHE = 512
 
     def __init__(self, model_path, n_ctx=N_CTX, n_batch=MAX_SEQ, n_threads=None, gpu_layers=-1):
         ll.llama_backend_init()
@@ -354,6 +354,23 @@ class LlamaContextLM:
     def has_all_prefixes(self, phrase):
         s = self.encode_cand(phrase)
         return all(tuple(s[:d]) in self._prefix_lp for d in range(1, len(s)))
+
+    def partial_score(self, phrase):
+        """(log-prob sum over cached prefixes, is_exact) for `phrase` (0 GPU work)."""
+        lp0 = self._last_lp_np
+        if lp0 is None:
+            return None, False
+        s = self.encode_cand(phrase)
+        sc = float(lp0[s[0]]) - self._space_logz
+        pfx = self._prefix_lp
+        exact = True
+        for d in range(1, len(s)):
+            dist = pfx.get(tuple(s[:d]))
+            if dist is not None:
+                sc += float(dist[s[d]])
+            else:
+                exact = False
+        return sc, exact
 
     def score_cached(self, phrases):
         lp0 = self._last_lp_np

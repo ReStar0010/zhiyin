@@ -558,7 +558,7 @@ final class ZhiyinInputController: IMKInputController {
     private func commit(_ pick: Pick, client: IMKTextInput, strict: Bool) {
         let text = typed
         if rankedFor != text || !hasRanking {
-            accept(EngineClient.shared.requestSync(rankRequest(text)), for: text)
+            accept(EngineClient.shared.waitOrRequestSync(rankRequest(text), generation: serial), for: text)
         }
         let index: Int
         switch pick {

@@ -55,6 +55,13 @@ class CharNgram:
         self.order = order
         self._log_backoff = math.log(backoff)
         self._total = sum(c for text, c in counts.items() if len(text) == 1)
+        total = self._total
+        self._unseen_logp = math.log(UNSEEN_COUNT / total)
+        self._unigram_logp = {
+            text: math.log((c + UNSEEN_COUNT) / total)
+            for text, c in counts.items()
+            if len(text) == 1
+        }
 
     @classmethod
     def load(cls, path):
@@ -67,22 +74,24 @@ class CharNgram:
         """A function from a character to its log score right after the
         text `history`: for scoring many characters after one history, whose
         own counts it looks up once."""
-        counts = self.counts
+        counts_get = self.counts.get
+        uni_get = self._unigram_logp.get
+        unseen = self._unseen_logp
+        log = math.log
         h = history[max(0, len(history) - (self.order - 1)):]
         levels = []  # (the history's end, its count, the penalty for what was dropped)
         penalty = 0.0
         while h:
-            levels.append((h, counts.get(h), penalty))
+            levels.append((h, counts_get(h), penalty))
             h = h[1:]
             penalty += self._log_backoff
-        total = self._total
 
         def logp(char):
             for end, end_count, dropped in levels:
-                count = counts.get(end + char)
+                count = counts_get(end + char)
                 if count:
-                    return dropped + math.log(count / (end_count or count))
-            return penalty + math.log((counts.get(char, 0) + UNSEEN_COUNT) / total)
+                    return dropped + log(count / (end_count or count))
+            return penalty + uni_get(char, unseen)
 
         return logp
 
@@ -243,29 +252,139 @@ class PrefixLattice(Lattice):
                 work += [(score + likeliest, score, text, chars) for score, text in beams[end - length]]
         work.sort(key=lambda item: -item[0])
         best = {}  # text -> score
+        best_get = best.get
         firsts = []  # min-heap: the first scores of up to `beam` texts, the best so far
+        heappush = heapq.heappush
+        heapreplace = heapq.heapreplace
+        beam = self.beam
         floor = -math.inf
-        for bound, score, text, chars in work:
-            if bound < floor:
-                break
-            logp = self.ngram.scorer(self.left + text)
-            for char, cost in chars:
-                extended = score + cost
-                if extended < floor:
+        ngram = self.ngram
+        counts_get = ngram.counts.get
+        uni_get = ngram._unigram_logp.get
+        unseen = ngram._unseen_logp
+        log_backoff = ngram._log_backoff
+        log = math.log
+        hist_len = ngram.order - 1
+        left = self.left
+        if hist_len == 2:
+            c_cache = {}
+            for bound, score, text, chars in work:
+                if bound < floor:
                     break
-                extended += logp(char)
-                if extended < floor:
-                    continue
-                old = best.get(text + char)
-                if old is None:
-                    best[text + char] = extended
-                    if len(firsts) < self.beam:
-                        heapq.heappush(firsts, extended)
-                        if len(firsts) == self.beam:
+                full = left + text
+                h = full[-2:] if len(full) >= 2 else full
+                n_h = len(h)
+                if n_h == 2:
+                    h2 = h
+                    h1 = h[1]
+                    c2 = c_cache.get(h2)
+                    if c2 is None:
+                        c2 = c_cache[h2] = counts_get(h2, 0)
+                    c1 = c_cache.get(h1)
+                    if c1 is None:
+                        c1 = c_cache[h1] = counts_get(h1, 0)
+                    pen2 = 2.0 * log_backoff
+                    for char, cost in chars:
+                        base = score + cost
+                        if base < floor:
+                            break
+                        cnt = counts_get(h2 + char)
+                        if cnt:
+                            extended = base + log(cnt / (c2 or cnt))
+                        else:
+                            cnt = counts_get(h1 + char)
+                            if cnt:
+                                extended = base + log_backoff + log(cnt / (c1 or cnt))
+                            else:
+                                extended = base + pen2 + uni_get(char, unseen)
+                        if extended < floor:
+                            continue
+                        cand = text + char
+                        old = best_get(cand)
+                        if old is None:
+                            best[cand] = extended
+                            if len(firsts) < beam:
+                                heappush(firsts, extended)
+                                if len(firsts) == beam:
+                                    floor = firsts[0]
+                            elif extended > firsts[0]:
+                                heapreplace(firsts, extended)
+                                floor = firsts[0]
+                        elif extended > old:
+                            best[cand] = extended
+                elif n_h == 1:
+                    h1 = h
+                    c1 = c_cache.get(h1)
+                    if c1 is None:
+                        c1 = c_cache[h1] = counts_get(h1, 0)
+                    for char, cost in chars:
+                        base = score + cost
+                        if base < floor:
+                            break
+                        cnt = counts_get(h1 + char)
+                        if cnt:
+                            extended = base + log(cnt / (c1 or cnt))
+                        else:
+                            extended = base + log_backoff + uni_get(char, unseen)
+                        if extended < floor:
+                            continue
+                        cand = text + char
+                        old = best_get(cand)
+                        if old is None:
+                            best[cand] = extended
+                            if len(firsts) < beam:
+                                heappush(firsts, extended)
+                                if len(firsts) == beam:
+                                    floor = firsts[0]
+                            elif extended > firsts[0]:
+                                heapreplace(firsts, extended)
+                                floor = firsts[0]
+                        elif extended > old:
+                            best[cand] = extended
+                else:
+                    for char, cost in chars:
+                        base = score + cost
+                        if base < floor:
+                            break
+                        extended = base + uni_get(char, unseen)
+                        if extended < floor:
+                            continue
+                        cand = text + char
+                        old = best_get(cand)
+                        if old is None:
+                            best[cand] = extended
+                            if len(firsts) < beam:
+                                heappush(firsts, extended)
+                                if len(firsts) == beam:
+                                    floor = firsts[0]
+                            elif extended > firsts[0]:
+                                heapreplace(firsts, extended)
+                                floor = firsts[0]
+                        elif extended > old:
+                            best[cand] = extended
+        else:
+            for bound, score, text, chars in work:
+                if bound < floor:
+                    break
+                logp = ngram.scorer(left + text)
+                for char, cost in chars:
+                    extended = score + cost
+                    if extended < floor:
+                        break
+                    extended += logp(char)
+                    if extended < floor:
+                        continue
+                    cand = text + char
+                    old = best_get(cand)
+                    if old is None:
+                        best[cand] = extended
+                        if len(firsts) < beam:
+                            heappush(firsts, extended)
+                            if len(firsts) == beam:
+                                floor = firsts[0]
+                        elif extended > firsts[0]:
+                            heapreplace(firsts, extended)
                             floor = firsts[0]
-                    elif extended > firsts[0]:
-                        heapq.heapreplace(firsts, extended)
-                        floor = firsts[0]
-                elif extended > old:
-                    best[text + char] = extended
-        return heapq.nlargest(self.beam, ((score, text) for text, score in best.items()))
+                    elif extended > old:
+                        best[cand] = extended
+        return heapq.nlargest(beam, ((score, text) for text, score in best.items()))

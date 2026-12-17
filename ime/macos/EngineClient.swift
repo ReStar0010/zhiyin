@@ -12,6 +12,7 @@ final class EngineClient {
     private let queue = DispatchQueue(label: "org.zhiyin.engine")
     private let generationLock = NSLock()
     private var generation = 0  // bumped per keystroke; older rank requests are skipped
+    private var currentInFlight: InFlight?
     private var fd: Int32 = -1
     private var buffer = Data()
     private var lastLaunch: Date?
@@ -46,10 +47,33 @@ final class EngineClient {
     /// with nil when the request was skipped or failed.
     func request(_ object: [String: Any], generation mine: Int,
                  completion: @escaping ([String: Any]?) -> Void) {
+        let flight = InFlight(generation: mine)
+        generationLock.lock()
+        currentInFlight = flight
+        generationLock.unlock()
         queue.async {
             let reply = self.isCurrent(mine) ? self.roundTrip(object) : nil
+            flight.finish(reply)
+            self.generationLock.lock()
+            if self.currentInFlight === flight { self.currentInFlight = nil }
+            self.generationLock.unlock()
             DispatchQueue.main.async { completion(reply) }
         }
+    }
+
+    /// Reuses an in-flight async `request` for `generation` if one is already
+    /// queued/running, otherwise sends a synchronous request. Avoids duplicate
+    /// IPC + ranking when Enter is pressed while the last keystroke is in flight.
+    func waitOrRequestSync(_ object: [String: Any], generation mine: Int,
+                           timeout: TimeInterval = 0.3) -> [String: Any]? {
+        generationLock.lock()
+        let flight = (currentInFlight?.generation == mine) ? currentInFlight : nil
+        generationLock.unlock()
+        if let flight = flight {
+            guard flight.group.wait(timeout: .now() + timeout) == .success else { return nil }
+            return flight.reply
+        }
+        return requestSync(object, timeout: timeout)
     }
 
     /// Waits at most `timeout` seconds for the reply, so a stalled daemon can
@@ -178,6 +202,24 @@ final class EngineClient {
 /// semaphore signals and read only after it.
 private final class ReplyBox {
     var reply: [String: Any]?
+}
+
+/// Tracks an in-flight async rank request so `waitOrRequestSync` can wait for
+/// its reply instead of queuing a duplicate round-trip.
+private final class InFlight {
+    let generation: Int
+    let group = DispatchGroup()
+    var reply: [String: Any]?
+
+    init(generation: Int) {
+        self.generation = generation
+        group.enter()
+    }
+
+    func finish(_ reply: [String: Any]?) {
+        self.reply = reply
+        group.leave()
+    }
 }
 
 /// How to start the ranking daemon (ime/server.py).

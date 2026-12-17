@@ -361,7 +361,7 @@ ENGLISH_LIMIT = 3000  # learned terms kept; past it, ones seen only once are dro
 OCCURRENCE_PREFIX = 16  # characters before a term that identify its occurrence
 EXACT_TOP = 9  # candidates ranked exactly (one page); the rest by an upper bound
 PREFIX_BUDGET = 12  # max unique trie prefixes scored per keystroke in fast mode
-PRECOMPUTE_PREFIXES = 16  # top 1st-token prefixes speculatively precomputed after key 1
+PRECOMPUTE_PREFIXES = 32  # top 1st-token prefixes speculatively precomputed after key 1
 LM_BEAM = 8  # partial texts kept per position when the LM joins words (_lm_compose)
 LM_KEEP = 8  # joined texts it offers per split
 # With n-gram fusion, for keys that no split reads as whole syllables
@@ -1498,10 +1498,13 @@ class Engine:
         if hit is not None:
             return hit
         key0 = tuple(g[0] for g in groups)
+        entries = self.index.get(key0)
+        if not entries:
+            return ()
         raw = self._raw_matches.get(groups)
         if raw is None:
             best = {}
-            for word, reading in self.index.get(key0, ()):
+            for word, reading in entries:
                 quality = 0
                 for g, syl in zip(groups, reading):
                     if syl.startswith(g):
@@ -1600,7 +1603,7 @@ class Engine:
                 key = (whole, beam, groups[:i])
                 states = self._beam_states.get(key)
                 if states is None:
-                    states = self._beam_states[key] = self._exact_best(ends[i], beam)
+                    states = self._beam_states[key] = self._exact_best(ends[i], beam, eval_full=True)
             else:
                 states = ends[0]
             spans = [groups[i:j] for j in range(i + 1, min(n, i + max_piece) + 1)]
@@ -1622,6 +1625,104 @@ class Engine:
                         ends[i + len(span)].append((score + delta, text + word, pieces + (word,)))
         joins = [s for s in ends[n] if len(s[2]) > 1]  # single words: _match has them
         return [(text, pieces, 0) for _, text, pieces in self._exact_best(joins, keep)]
+
+    def _lm_compose_many(self, jobs, max_piece=4):
+        """Run _lm_compose for several `(groups, beam, keep, whole)` jobs in
+        lockstep so position `i` across splits shares a single GPU tree pass.
+        Returns a list of `[(text, pieces, 0)]`, one per job, identical to
+        running _lm_compose on each job independently."""
+        if len(jobs) == 1:
+            g, b, k, w = jobs[0]
+            return [self._lm_compose(g, b, k, max_piece=max_piece, whole=w)]
+        lm = self.lm
+        ends_list = [[[(0.0, "", ())]] + [[] for _ in range(len(g))] for g, _, _, _ in jobs]
+        max_n = max(len(g) for g, _, _, _ in jobs)
+
+        def top_unique(states, limit):
+            best = {}
+            for state in sorted(states, key=lambda s: -s[0]):
+                if state[1] not in best:
+                    best[state[1]] = state
+                    if len(best) == limit:
+                        break
+            return best
+
+        for i in range(max_n):
+            pending_best = {}  # job_idx -> (key, beam, best_dict)
+            pending_keys = set()
+            pref_to_eval = []
+            seen_pref = set()
+            if i:
+                for j_idx, (groups, beam, _, whole) in enumerate(jobs):
+                    if i >= len(groups) or not ends_list[j_idx][i]:
+                        continue
+                    key = (whole, beam, groups[:i])
+                    if key in self._beam_states or key in pending_keys:
+                        continue
+                    pending_keys.add(key)
+                    best = top_unique(ends_list[j_idx][i], 2 * beam)
+                    pending_best[j_idx] = (key, beam, best)
+                    for t in best:
+                        p = tuple(lm.encode_cand(t))
+                        if p not in seen_pref:
+                            seen_pref.add(p)
+                            pref_to_eval.append(p)
+                if pref_to_eval:
+                    lm._eval_prefixes(pref_to_eval)
+                for j_idx, (key, beam, best) in pending_best.items():
+                    texts = list(best)
+                    exact = lm.score_cached(texts)
+                    ranked = sorted(zip(exact, texts), key=lambda x: -x[0])[:beam]
+                    self._beam_states[key] = [(sc, t, best[t][2]) for sc, t in ranked]
+
+            active = []
+            todo_pref = []
+            seen_todo = set()
+            for j_idx, (groups, beam, _, whole) in enumerate(jobs):
+                n = len(groups)
+                if i >= n or not ends_list[j_idx][i]:
+                    continue
+                states = self._beam_states[(whole, beam, groups[:i])] if i else ends_list[j_idx][0]
+                spans = [groups[i:j] for j in range(i + 1, min(n, i + max_piece) + 1)]
+                active.append((j_idx, whole, states, spans))
+                for _, t, _ in states:
+                    if t and any((whole, t, span) not in self._beam_steps for span in spans):
+                        p = tuple(lm.encode_cand(t))
+                        if p not in seen_todo:
+                            seen_todo.add(p)
+                            todo_pref.append(p)
+            if todo_pref:
+                lm._eval_prefixes(todo_pref)
+            for j_idx, whole, states, spans in active:
+                ends = ends_list[j_idx]
+                for score, text, pieces in states:
+                    for span in spans:
+                        steps = self._beam_steps.get((whole, text, span))
+                        if steps is None:
+                            if len(self._beam_steps) > 20000:
+                                self._beam_steps.clear()
+                            dist = lm._prefix_lp[tuple(lm.encode_cand(text))] if text else lm._last_lp_np
+                            steps = self._beam_steps[(whole, text, span)] = self._steps(span, dist, whole, at_start=not text)
+                        for delta, word in steps:
+                            ends[i + len(span)].append((score + delta, text + word, pieces + (word,)))
+
+        final_bests = []
+        all_texts = []
+        seen_texts = set()
+        for j_idx, (groups, _, keep, _) in enumerate(jobs):
+            joins = [s for s in ends_list[j_idx][len(groups)] if len(s[2]) > 1]
+            best = top_unique(joins, 2 * keep)
+            final_bests.append((keep, best))
+            for t in best:
+                if t not in seen_texts:
+                    seen_texts.add(t)
+                    all_texts.append(t)
+        scores = dict(zip(all_texts, lm.score_tree(all_texts))) if all_texts else {}
+        results = []
+        for keep, best in final_bests:
+            ranked = sorted(((scores[t], t) for t in best), key=lambda x: -x[0])[:keep]
+            results.append([(text, best[text][2], 0) for _, text in ranked])
+        return results
 
     def _steps(self, span, dist, whole, at_start=False):
         """[(estimated log-probability, word)] of the words that may extend a
@@ -1652,9 +1753,12 @@ class Engine:
             out.append((float(dist[tok]) - space_logz, word))
         return out
 
-    def _exact_best(self, states, k):
+    def _exact_best(self, states, k, eval_full=False):
         """The best k (score, text, pieces) by exact LM score, taken from the
-        best 2k by the given (estimated) score; one tree pass."""
+        best 2k by the given (estimated) score; one tree pass. With
+        `eval_full`, also evaluates each text's own full token prefix in the
+        same pass so _lm_compose needs no second GPU pass for next-token
+        distributions."""
         best = {}
         for state in sorted(states, key=lambda s: -s[0]):
             if state[1] not in best:
@@ -1662,7 +1766,11 @@ class Engine:
                 if len(best) == 2 * k:
                     break
         texts = list(best)
-        exact = self.lm.score_tree(texts)
+        if eval_full and self.lm.has_tree_kernel():
+            self.lm._eval_prefixes([tuple(self.lm.encode_cand(t)) for t in texts])
+            exact = self.lm.score_cached(texts)
+        else:
+            exact = self.lm.score_tree(texts)
         ranked = sorted(zip(exact, texts), key=lambda x: -x[0])[:k]
         return [(score, text, best[text][2]) for score, text in ranked]
 
@@ -1718,16 +1826,27 @@ class Engine:
             lm_beam, lm_keep = LM_BEAM_ABBREVIATED or LM_BEAM, LM_KEEP_ABBREVIATED or LM_KEEP
         lm_splits = LM_SPLITS if self.lm is not None and self.lm.has_tree_kernel() else 0
         fewest = min(len(g) for g, _ in segs) if segs else 0
+        split_rows = []
+        lm_jobs = []
+        lm_job_indices = []
         for groups, split_cost in segs[:16]:
             if len(groups) < 2:
                 continue
-            joined = self._compose(groups)
+            row_idx = len(split_rows)
+            split_rows.append((groups, split_cost, self._compose(groups)))
             if lm_splits and len(groups) >= LM_MIN_GROUPS and self._likely_split(groups, fewest):
                 lm_splits -= 1
                 whole = len(groups) > LM_MAX_ABBREVIATED_GROUPS
                 # Spelled-out words only: the wider beam is for abbreviations.
                 beam, keep = (LM_BEAM, LM_KEEP) if whole else (lm_beam, lm_keep)
-                joined = self._lm_compose(groups, beam, keep, whole=whole) + joined
+                lm_jobs.append((groups, beam, keep, whole))
+                lm_job_indices.append(row_idx)
+        lm_results = {}
+        if lm_jobs:
+            for row_idx, res in zip(lm_job_indices, self._lm_compose_many(lm_jobs)):
+                lm_results[row_idx] = res
+        for row_idx, (groups, split_cost, composed) in enumerate(split_rows):
+            joined = lm_results[row_idx] + composed if row_idx in lm_results else composed
             for text, pieces, q in joined:
                 # A lexicon word joined from pieces read some other way (不 +
                 # 會 read ㄎㄨㄞˋ, for ㄅㄨㄎ) is not that word as typed: one
@@ -1916,6 +2035,41 @@ class Engine:
             oldest = sorted(self._boosted.items(), key=lambda kv: kv[1][0])[:excess]
             for w, _ in oldest:
                 del self._boosted[w]
+
+    def precompute_after_context(self, k=16):
+        """Speculatively evaluate the top-k most likely next tokens right after
+        a commit or context change, while the user is idle before key 1."""
+        if not self.lm or self.lm._last_lp_np is None or not self.lm.has_tree_kernel() or k <= 0:
+            return 0
+        import numpy as np
+
+        lp0 = self.lm._last_lp_np
+        if len(lp0) == 0:
+            return 0
+        k = min(k, len(lp0))
+        top_idx = np.argpartition(lp0, -k)[-k:]
+        top_idx = top_idx[np.argsort(lp0[top_idx])[::-1]]
+        return self.lm.precompute_tokens([int(t) for t in top_idx])
+
+    def precompute_for_candidates(self, candidates, k=16):
+        """Speculatively evaluate full token prefixes of the top-k candidates
+        during idle time after key 2+, so extending the word hits _prefix_lp."""
+        if not self.lm or not self.lm.has_tree_kernel() or not candidates or k <= 0:
+            return 0
+        pfxs = []
+        seen = set()
+        pfx_cache = self.lm._prefix_lp
+        for w in candidates[:k]:
+            s = self.lm.encode_cand(w)
+            if not s:
+                continue
+            p = tuple(s)
+            if p not in pfx_cache and p not in seen:
+                seen.add(p)
+                pfxs.append(p)
+        if not pfxs:
+            return 0
+        return self.lm._eval_prefixes(pfxs)
 
     def precompute_for_symbol(self, sym, k=PRECOMPUTE_PREFIXES):
         """Speculatively evaluate the top-k 1st-token prefixes for a single
@@ -2366,6 +2520,24 @@ class Engine:
         scored = order[: self.top_k] + [w for w in order[self.top_k:] if uni[w] > 0 or w in boosted] + composed
         scored_set = set(scored)
         lm_ms = 0.0
+        def tighten_bounds(words):
+            """Tighten _lm_bounds using any prefixes already in lm._prefix_lp
+            (0 GPU work); promote words whose prefixes are all cached to
+            _lm_scores."""
+            if not self.lm or not hasattr(self.lm, "partial_score"):
+                return
+            for w in words:
+                if w not in self._lm_bounds:
+                    continue
+                sc, exact = self.lm.partial_score(w)
+                if sc is None:
+                    continue
+                if exact:
+                    self._lm_scores[w] = sc
+                    del self._lm_bounds[w]
+                elif sc < self._lm_bounds[w]:
+                    self._lm_bounds[w] = sc
+
         if self.lm:
             t = time.perf_counter()
             fresh = [w for w in scored if w not in self._lm_scores and w not in self._lm_bounds]
@@ -2373,12 +2545,15 @@ class Engine:
                 firsts, lengths = self.lm.first_token(fresh)
                 for w, lp, n in zip(fresh, firsts, lengths):
                     (self._lm_scores if n == 1 else self._lm_bounds)[w] = lp
-            # Resolve any bounded words whose prefixes are already cached (0 GPU work).
-            free = [w for w in scored if w in self._lm_bounds and self.lm.has_all_prefixes(w)]
-            if free:
-                for w, lp in zip(free, self.lm.score_cached(free)):
-                    self._lm_scores[w] = lp
-                    del self._lm_bounds[w]
+            # Resolve or tighten any bounded words using already-cached prefixes (0 GPU work).
+            if hasattr(self.lm, "partial_score"):
+                tighten_bounds(scored)
+            else:
+                free = [w for w in scored if w in self._lm_bounds and self.lm.has_all_prefixes(w)]
+                if free:
+                    for w, lp in zip(free, self.lm.score_cached(free)):
+                        self._lm_scores[w] = lp
+                        del self._lm_bounds[w]
             lm_ms += time.perf_counter() - t
 
         a, b, c = self.weights
@@ -2492,60 +2667,79 @@ class Engine:
             cut_cost = cands[ranked[top - 1]] if self.exact_top is not None and top > 0 else 99
             eligible = bounded_reaching_page(cut_cost)
             if self.exact_top is not None and self.prefix_budget is not None and eligible:
-                # Budgeted tree scoring, then a second pass for whatever page-one
-                # contenders the budget missed. The budget allocates up to `prefix_budget`
-                # unique trie prefixes across BOTH cached and uncached multi-token
-                # candidates (ordered by first-token LM + frequency prior). When
-                # post-key-1 precompute already covered the top prefixes, zero GPU
-                # passes are needed.
-                lp0 = self.lm._last_lp_np
+                # If every eligible contender already fits within prefix_budget
+                # uncached prefixes, score them all in one pass instead of two.
                 pfx_cache = self.lm._prefix_lp
-                pool = [
-                    w for w in scored
-                    if cands[w] <= cut_cost
-                    and (w in self._lm_bounds or (w in self._lm_scores and len(self.lm.encode_cand(w)) > 1))
-                ]
-
-                def prio(w):
-                    s = self.lm.encode_cand(w)
-                    flp = (
-                        float(lp0[s[0]]) - getattr(self.lm, "_space_logz", 0.0)
-                        if lp0 is not None
-                        else self._lm_bounds.get(w, self._lm_scores[w])
-                    )
-                    flp += adjust.get(w, 0.0)  # the n-gram also orders what the budget is spent on
-                    bi_w = self.personal.bi[(self.prev, w)] if prev_n else 0
-                    return (
-                        cands[w],
-                        -(flp + 0.30 * math.log((self.occ.get(w, 0) or 0.5) + 100 * uni[w] + 500 * bi_w)),
-                    )
-
-                pool.sort(key=prio)
-                budget_prefixes = set()
-                to_score = []
-                for w in pool:
-                    s = self.lm.encode_cand(w)
-                    w_pfxs = {tuple(s[:d]) for d in range(1, len(s))}
-                    if len(budget_prefixes | w_pfxs) <= self.prefix_budget or not budget_prefixes:
-                        budget_prefixes |= w_pfxs
-                        if w in self._lm_bounds:
-                            to_score.append(w)
-                avail = budget_prefixes | set(pfx_cache)
-                to_score_set = set(to_score)
+                elig_missing = set()
                 for w in eligible:
-                    if w not in to_score_set:
+                    s = self.lm.encode_cand(w)
+                    for d in range(1, len(s)):
+                        p = tuple(s[:d])
+                        if p not in pfx_cache:
+                            elig_missing.add(p)
+                            if len(elig_missing) > self.prefix_budget:
+                                break
+                    if len(elig_missing) > self.prefix_budget:
+                        break
+                if len(elig_missing) <= self.prefix_budget:
+                    score_now(eligible)
+                    tighten_bounds(scored)
+                    ranked = sorted(cands, key=key, reverse=True)
+                else:
+                    # Budgeted tree scoring, then a second pass for whatever page-one
+                    # contenders the budget missed. The budget allocates up to `prefix_budget`
+                    # unique trie prefixes across BOTH cached and uncached multi-token
+                    # candidates (ordered by first-token LM + frequency prior). When
+                    # post-key-1 precompute already covered the top prefixes, zero GPU
+                    # passes are needed.
+                    lp0 = self.lm._last_lp_np
+                    pool = [
+                        w for w in scored
+                        if cands[w] <= cut_cost
+                        and (w in self._lm_bounds or (w in self._lm_scores and len(self.lm.encode_cand(w)) > 1))
+                    ]
+
+                    def prio(w):
                         s = self.lm.encode_cand(w)
-                        if all(tuple(s[:d]) in avail for d in range(1, len(s))):
-                            to_score.append(w)
-                score_now(to_score)
-                # Second pass, only when needed: a word the budget left out
-                # still belongs on page one if its bound reaches the page.
-                # Scoring those keeps page one's words exact (their order up
-                # to batch noise); without it they fell to the frequency tier
-                # (進度 for ㄐㄉ went from 3rd to 33rd).
-                score_now(bounded_reaching_page(cut_cost))
-                ranked = sorted(cands, key=lambda w: key(w, allow_bounds=False), reverse=True)
-                final_bounds = False
+                        flp = (
+                            float(lp0[s[0]]) - getattr(self.lm, "_space_logz", 0.0)
+                            if lp0 is not None
+                            else self._lm_bounds.get(w, self._lm_scores[w])
+                        )
+                        flp += adjust.get(w, 0.0)  # the n-gram also orders what the budget is spent on
+                        bi_w = self.personal.bi[(self.prev, w)] if prev_n else 0
+                        return (
+                            cands[w],
+                            -(flp + 0.30 * math.log((self.occ.get(w, 0) or 0.5) + 100 * uni[w] + 500 * bi_w)),
+                        )
+
+                    pool.sort(key=prio)
+                    budget_prefixes = set()
+                    to_score = []
+                    for w in pool:
+                        s = self.lm.encode_cand(w)
+                        w_pfxs = {tuple(s[:d]) for d in range(1, len(s))}
+                        if len(budget_prefixes | w_pfxs) <= self.prefix_budget or not budget_prefixes:
+                            budget_prefixes |= w_pfxs
+                            if w in self._lm_bounds:
+                                to_score.append(w)
+                    avail = budget_prefixes | set(pfx_cache)
+                    to_score_set = set(to_score)
+                    for w in eligible:
+                        if w not in to_score_set:
+                            s = self.lm.encode_cand(w)
+                            if all(tuple(s[:d]) in avail for d in range(1, len(s))):
+                                to_score.append(w)
+                    score_now(to_score)
+                    tighten_bounds(scored)
+                    # Second pass, only when needed: a word the budget left out
+                    # still belongs on page one if its bound reaches the page.
+                    # Scoring those keeps page one's words exact (their order up
+                    # to batch noise); without it they fell to the frequency tier
+                    # (進度 for ㄐㄉ went from 3rd to 33rd).
+                    score_now(bounded_reaching_page(cut_cost))
+                    ranked = sorted(cands, key=lambda w: key(w, allow_bounds=False), reverse=True)
+                    final_bounds = False
             else:
                 score_now(eligible)
                 ranked = sorted(cands, key=key, reverse=True)

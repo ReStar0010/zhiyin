@@ -144,10 +144,10 @@ class Service:
         self._save_thread = threading.Thread(target=self._save_loop, daemon=True)
         self._save_thread.start()
 
-        # Background idle precompute worker (pre-scores top 1st-token prefixes
-        # between key 1 and key 2).
+        # Background idle precompute worker (pre-scores likely prefixes
+        # between commits and keystrokes).
         self._precompute_event = threading.Event()
-        self._precompute_task = None  # (ctx_gen, symbol)
+        self._precompute_task = None  # (ctx_gen, kind, payload)
         self._precompute_thread = None
         if self.precompute_enabled:
             self._precompute_thread = threading.Thread(
@@ -215,7 +215,7 @@ class Service:
                 self._precompute_task = None
                 if task is None or self._pending > 0:
                     continue
-                gen, sym = task
+                gen, kind, payload = task
                 if gen != self._ctx_gen:
                     continue
             if not self.lock.acquire(blocking=False):
@@ -224,23 +224,41 @@ class Service:
                 with self._state_lock:
                     if self._stopping or self._pending > 0 or gen != self._ctx_gen:
                         continue
-                self.engine.precompute_for_symbol(sym)
+                if kind == "context":
+                    self.engine.precompute_after_context()
+                elif kind == "symbol":
+                    self.engine.precompute_for_symbol(payload)
+                elif kind == "candidates":
+                    self.engine.precompute_for_candidates(payload)
             except Exception as exc:  # precompute must never crash the daemon
                 print(f"precompute failed: {exc}", flush=True)
             finally:
                 self.lock.release()
 
-    def maybe_precompute(self, req):
-        """Schedule idle key-1 prefix precomputation right after replying."""
-        if not self.precompute_enabled or self.engine.lm is None or req.get("op") != "rank":
+    def maybe_precompute(self, req, reply=None):
+        """Schedule idle prefix precomputation right after replying."""
+        if not self.precompute_enabled or self.engine.lm is None:
             return
-        symbols = req.get("symbols", "")
-        if len(symbols) != 1:
+        # Aggressive multi-stage idle precompute runs on the fast MLX GPU tree
+        # kernel; CPU llama.cpp keeps only key-1 precomputation so background
+        # passes never contend with the next keystroke.
+        fast_gpu = getattr(self.engine.lm, "_tree_fn", None) is not None
+        op = req.get("op")
+        task = None
+        if op in ("commit", "commit_text", "commit_english") and fast_gpu:
+            task = ("context", None)
+        elif op == "rank":
+            symbols = req.get("symbols", "")
+            if len(symbols) == 1:
+                task = ("symbol", symbols)
+            elif fast_gpu and len(symbols) >= 2 and isinstance(reply, dict) and reply.get("candidates"):
+                task = ("candidates", reply["candidates"][:16])
+        if task is None:
             return
         with self._state_lock:
             if self._stopping or self._pending > 0:
                 return
-            self._precompute_task = (self._ctx_gen, symbols)
+            self._precompute_task = (self._ctx_gen, task[0], task[1])
         self._precompute_event.set()
 
     def write_log(self, entry):
@@ -387,7 +405,7 @@ class Handler(socketserver.StreamRequestHandler):
             self.wfile.write((json.dumps(reply, ensure_ascii=False) + "\n").encode())
             self.wfile.flush()
             if isinstance(req, dict):
-                service.maybe_precompute(req)
+                service.maybe_precompute(req, reply)
                 if req.get("op") == "shutdown":
                     self.server.stop()
 

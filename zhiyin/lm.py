@@ -116,8 +116,8 @@ def load_mlx_model(model_id, quantize_bits=None, group_size=64, return_config=Fa
 class ContextLM:
     """Causal LM holding a KV cache of the context; scores many candidates at once."""
 
-    _TREE_BUCKETS = (4, 8, 12, 16, 24, 32, 48, 64, 96, 128)
-    _MAX_PREFIX_CACHE = 192
+    _TREE_BUCKETS = (8, 16, 32, 64, 128)
+    _MAX_PREFIX_CACHE = 512
 
     def __init__(self, model_id, chunk, cache_limit_mb, quantize_bits=None, group_size=64):
         import mlx.core as mx
@@ -356,7 +356,7 @@ class ContextLM:
         self._last_lp_np = self.np.array(lp, copy=False)
         self._update_space_logz()
 
-    def warmup_tree(self, buckets=(4, 8, 12, 16)):
+    def warmup_tree(self, buckets=(8, 16, 32)):
         """Pre-compile the common tree-attention shapes at startup so the first
         keystrokes do not pay Metal JIT compilation latency."""
         if self._tree_fn is None or self._k_buf is None:
@@ -478,6 +478,26 @@ class ContextLM:
             return False
         s = self.encode_cand(phrase)
         return all(tuple(s[:d]) in self._prefix_lp for d in range(1, len(s)))
+
+    def partial_score(self, phrase):
+        """(log-prob sum over cached prefixes, is_exact) for `phrase` (0 GPU work).
+
+        Every uncached token has log-probability <= 0, so the partial sum is an
+        exact score when every prefix is cached and a valid upper bound otherwise."""
+        lp0 = self._last_lp_np
+        if lp0 is None or self._tree_fn is None:
+            return None, False
+        s = self.encode_cand(phrase)
+        sc = float(lp0[s[0]]) - self._space_logz
+        pfx = self._prefix_lp
+        exact = True
+        for d in range(1, len(s)):
+            dist = pfx.get(tuple(s[:d]))
+            if dist is not None:
+                sc += float(dist[s[d]])
+            else:
+                exact = False
+        return sc, exact
 
     def score_cached(self, phrases):
         """Exact log P(phrase | context) for phrases whose prefixes are already
