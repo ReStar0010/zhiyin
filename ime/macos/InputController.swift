@@ -16,20 +16,21 @@ private let dachen: [String: String] = [
     "-": "ㄦ", " ": "ˉ",
 ]
 private let tones: Set<String> = ["ˇ", "ˋ", "ˊ", "˙", "ˉ"]
-private let punctuation: [String: String] = [
-    "<": "，", ">": "。", "?": "？", ":": "：", "\"": "、", "!": "！",
-    "[": "「", "]": "」", "{": "『", "}": "』",
-    "\\": "、",
-]
 private let pageSize = 4  // more is more to read
 private let maxSymbols = 40  // past this, ranking a word takes most of a second
 private let contextChars = 200  // text before the cursor sent; CLIENT_CONTEXT_CHARS in zhiyin/engine/tuning.py
 private let shiftDigits = Array("!@#$%^&*(".prefix(pageSize)).map(String.init)
 
-/// The user's choices, from the input menu (both off by default).
+/// The user's choices, from the input menu.
 enum Settings {
     static let englishUntilEnterKey = "EnglishUntilEnter"
     static let shiftTogglesKey = "ShiftToggles"
+    static let punctuationCandidatesKey = "PunctuationCandidates"
+    static var punctuationCandidates: Bool { UserDefaults.standard.bool(forKey: punctuationCandidatesKey) }
+    static let numberPicksMarkKey = "NumberPicksMark"
+    static var numberPicksMark: Bool {
+        UserDefaults.standard.object(forKey: numberPicksMarkKey) as? Bool ?? true
+    }
     /// An English word started with Shift goes on through spaces and
     /// punctuation until Enter (a phrase), not only letters and digits.
     static var englishUntilEnter: Bool { UserDefaults.standard.bool(forKey: englishUntilEnterKey) }
@@ -77,6 +78,8 @@ final class ZhiyinInputController: IMKInputController {
     private var rankedFor = ""  // the symbols `candidates` answer
     private var hasRanking = false  // the daemon answered for `rankedFor`
     private var selected = 0
+    // A menu action has no key event. Keep the client that owns the marked text.
+    private var pendingMark: (choices: [Punctuation], client: IMKTextInput)?
     private var lastMs: Double = 0
     private var status = ""
     private var serial = 0
@@ -111,13 +114,16 @@ final class ZhiyinInputController: IMKInputController {
 
     override func menu() -> NSMenu! {
         let menu = NSMenu()
-        for (title, key, action) in [
-            ("英文直到按 Enter 才結束", Settings.englishUntilEnterKey, #selector(toggleEnglishUntilEnter(_:))),
-            ("單按 Shift 切換中英", Settings.shiftTogglesKey, #selector(toggleShiftToggles(_:))),
-        ] {
+        func addToggle(_ title: String, _ enabled: Bool, _ action: Selector) {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-            item.state = UserDefaults.standard.bool(forKey: key) ? .on : .off
+            item.state = enabled ? .on : .off
             menu.addItem(item)
+        }
+        addToggle("英文直到按 Enter 才結束", Settings.englishUntilEnter, #selector(toggleEnglishUntilEnter(_:)))
+        addToggle("單按 Shift 切換中英", Settings.shiftToggles, #selector(toggleShiftToggles(_:)))
+        addToggle("標點符號選字", Settings.punctuationCandidates, #selector(togglePunctuationCandidates(_:)))
+        if Settings.punctuationCandidates {
+            addToggle("用數字鍵選標點", Settings.numberPicksMark, #selector(toggleNumberPicksMark(_:)))
         }
         menu.addItem(.separator())
         addScreenItems(to: menu)
@@ -194,6 +200,16 @@ final class ZhiyinInputController: IMKInputController {
     @objc func toggleShiftToggles(_ sender: Any?) {
         UserDefaults.standard.set(!Settings.shiftToggles, forKey: Settings.shiftTogglesKey)
         if !Settings.shiftToggles { Self.bypass = false }
+    }
+
+    @objc func togglePunctuationCandidates(_ sender: Any?) {
+        let enabled = !Settings.punctuationCandidates
+        UserDefaults.standard.set(enabled, forKey: Settings.punctuationCandidatesKey)
+        if !enabled { finishMark() }
+    }
+
+    @objc func toggleNumberPicksMark(_ sender: Any?) {
+        UserDefaults.standard.set(!Settings.numberPicksMark, forKey: Settings.numberPicksMarkKey)
     }
 
     /// One Shift pressed and released within a second, with no key, other
@@ -321,7 +337,10 @@ final class ZhiyinInputController: IMKInputController {
             return false
         }
         shiftAlone = false  // a key or click while Shift is down: not Shift alone
-        guard event.type == .keyDown else { return false }
+        guard event.type == .keyDown else {
+            finishMark()  // mouse down: commit at the old caret before it moves
+            return false
+        }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let chars = event.characters ?? ""
         var appBehind = false  // we inserted text during this key: the app may not show it yet
@@ -350,6 +369,33 @@ final class ZhiyinInputController: IMKInputController {
         if flags.contains(.capsLock) || Self.bypass {
             finishAll(client)
             return passToApp(event)
+        }
+
+        if let marks = pendingMark?.choices {
+            if !flags.contains(.shift), let digit = Int(chars), digit > 0,
+               digit <= marks.count, Settings.numberPicksMark {
+                selected = digit - 1
+                finishMark()
+                return true
+            }
+            switch event.keyCode {
+            case Key.returnKey, Key.enter:
+                finishMark()
+                return true
+            case Key.escape, Key.delete:
+                cancel(client)
+                return true
+            case Key.tab, Key.up, Key.down, Key.left, Key.right:
+                let back = event.keyCode == Key.up || event.keyCode == Key.left
+                    || (event.keyCode == Key.tab && flags.contains(.shift))
+                selected = (selected + (back ? -1 : 1) + marks.count) % marks.count
+                showMarks()
+                return true
+            default:
+                // Continue typing normally, including another mark (Shift+1 is ！).
+                finishMark()
+                appBehind = true
+            }
         }
 
         if let word = english {
@@ -385,10 +431,9 @@ final class ZhiyinInputController: IMKInputController {
                 // The engine already holds the word just committed; the app
                 // may not show it yet, so its text would be out of date.
                 commit(.highlighted, client: client, strict: false)
-                forgetContext()
-            } else {
-                readContext(client)
+                appBehind = true
             }
+            if appBehind { forgetContext() } else { readContext(client) }
             englishCase = 0
             markEnglish(chars, client: client)
             return true
@@ -455,10 +500,19 @@ final class ZhiyinInputController: IMKInputController {
             return passToApp(event)
         }
 
-        if let mark = punctuation[chars] {
+        if let mark = Punctuation.primary[chars] {
             if composing { commit(.highlighted, client: client, strict: false) }
-            insert(mark, client: client)
-            EngineClient.shared.send(["op": "commit_text", "text": mark])
+            if Settings.punctuationCandidates {
+                endFlash()
+                pendingMark = (Punctuation.candidates(for: mark), client)
+                selected = 0
+                showMarks()
+            } else if chars == "(" || chars == ")" {
+                // The original layout passes Shift+9 and Shift+0 through.
+                return passToApp(event)
+            } else {
+                insertMark(mark, client: client)
+            }
             return true
         }
 
@@ -548,10 +602,41 @@ final class ZhiyinInputController: IMKInputController {
         EngineClient.shared.send(["op": "commit_english", "word": word].merging(contextFields()) { a, _ in a })
     }
 
-    /// Ends whatever is being typed: the Zhuyin word or the English one.
+    // MARK: - Punctuation
+
+    private func showMarks() {
+        guard let (marks, client) = pendingMark else { return }
+        let mark = marks[selected].text
+        client.setMarkedText(
+            NSAttributedString(string: mark, attributes: [.underlineStyle: NSUnderlineStyle.single.rawValue]),
+            selectionRange: NSRange(location: mark.utf16.count, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0))
+        var caret = NSRect.zero
+        _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &caret)
+        Self.panel.showMarks(marks, selected: selected, caret: caret) { [weak self] index in
+            guard let self, let choices = self.pendingMark?.choices, choices.indices.contains(index) else { return }
+            self.selected = index
+            self.finishMark()
+        }
+    }
+
+    private func finishMark() {
+        guard let (marks, client) = pendingMark else { return }
+        let mark = marks[selected].text
+        clear()
+        insertMark(mark, client: client)
+    }
+
+    private func insertMark(_ mark: String, client: IMKTextInput) {
+        insert(mark, client: client)
+        EngineClient.shared.send(["op": "commit_text", "text": mark])
+    }
+
+    /// Finish the current word or pending punctuation before handing control back to the app.
     private func finishAll(_ client: IMKTextInput) {
         if composing { commit(.highlighted, client: client, strict: false) }
         finishEnglish(client)
+        finishMark()
     }
 
     // MARK: - Composition
@@ -669,6 +754,7 @@ final class ZhiyinInputController: IMKInputController {
     }
 
     private func clear() {
+        pendingMark = nil
         english = nil
         englishCase = 0
         symbols = []

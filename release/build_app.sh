@@ -87,7 +87,7 @@ MAC="$ROOT/ime/macos"
 # The same sources and frameworks as ime/macos/build.sh.
 swiftc -O -swift-version 5 -target "arm64-apple-macos$MIN_MACOS" \
   -framework Cocoa -framework InputMethodKit -framework Carbon \
-  "$MAC/main.swift" "$MAC/InputController.swift" \
+  "$MAC/main.swift" "$MAC/InputController.swift" "$MAC/Punctuation.swift" \
   "$MAC/CandidatePanel.swift" "$MAC/EngineClient.swift" "$MAC/Setup.swift" \
   "$MAC/UpdateChecker.swift" "$MAC/ScreenReader.swift" "$MAC/ScreenText.swift" \
   -o "$APP/Contents/MacOS/Zhiyin"

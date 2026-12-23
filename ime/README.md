@@ -114,9 +114,30 @@ it in `data/corpora/ptt/`); `server.log` records each step's time.
 | Tab in an English word   | as typed → lowercase → uppercase (Shift-Tab: back); Enter, space or punctuation commits that form. Tab no longer reaches the app here: Enter first                |                                                                                                             |
 | Caps Lock                | with macOS "Use the Caps Lock key to switch to and from ABC" on, a tap switches between 知音 and ABC (committing first); while Caps Lock is on, keys pass through |                                                                                                             |
 
+## Punctuation candidates on macOS
+
+By default, the keys above insert punctuation immediately. Turn on
+**標點符號選字** in the input menu to show a vertical list with a blue highlight.
+Turning it off accepts any highlighted mark and restores direct input.
+Shift+9 and Shift+0 then pass through to the app as ordinary parentheses.
+
+The punctuation list uses the local macOS Chinese input method's alternatives
+and Traditional Chinese descriptions. A built-in list is available if macOS
+moves the files. Shift+comma shows **，** highlighted above **、**, a full-width
+space, **《**, **〈** and **＜**. Shift+period has nine choices, including **⋯⋯**.
+Shift+9 and Shift+0 open the lists for **（** and **）**.
+
+Click a row or press its number to insert it directly. Turn off **用數字鍵選標點**
+in the input menu to let the top number row start the next Zhuyin word instead.
+Tab or the arrow keys move the highlight. Enter confirms the selected mark
+once, and a second Enter goes to the document. Esc or Backspace cancels the
+pending mark. Typing more Zhuyin or another mark accepts the current one
+and continues. While selecting a Zhuyin word, Shift+1 still chooses the first
+word. Once a punctuation menu is open, Shift+1 types **！** so **？！** works.
+
 ## Settings
 
-In the input menu (the menu bar's input source icon), all off by default:
+In the input menu (the menu bar's input source icon), off unless noted:
 
 - **英文直到按 Enter 才結束** — an English word started with Shift goes on
   through spaces and punctuation until Enter, so a whole English phrase can
@@ -125,6 +146,11 @@ In the input menu (the menu bar's input source icon), all off by default:
 - **單按 Shift 切換中英** — pressing and releasing Shift alone switches
   between Zhuyin and English (keys go straight to the app, as under Caps
   Lock); 中 or 英 shows by the cursor for a moment.
+- **標點符號選字** — show punctuation candidates before inserting a mark.
+  This setting applies across apps and persists after restarting the input method.
+- **用數字鍵選標點** (on by default) — choose a numbered punctuation row
+  directly. This option appears only while **標點符號選字** is on and remembers
+  your choice when you turn the list off. Zhuyin candidate keys stay the same.
 - **參考畫面上的字** — as a message is started in an empty text field, the
   text above the field in the same window (in a chat, the last messages) is
   read through Accessibility, and its words rank higher: answers repeat them.
