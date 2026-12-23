@@ -4,7 +4,7 @@ make_segmenter splits a run of Chinese characters into lexicon words by
 unigram frequency, as an IME would; read_messages reads the user's messages
 into sentences of such words. load_mlx_model loads a causal LM through
 mlx_lm, and ContextLM holds the text before the cursor in its KV cache and
-scores many candidates against it at once. engine.py uses all but the loader
+scores many candidates against it at once. engine/ uses all but the loader
 itself; the evaluations (evals/), tools/modern_corpus.py,
 tools/quantize_mlx.py and ime/import_text.py import them from here, so all
 segment and score alike.
@@ -12,6 +12,7 @@ segment and score alike.
 
 import math
 import os
+import pathlib
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -75,9 +76,43 @@ def read_messages(path, segment):
     return sents[:half], sents[half:]
 
 
+class Tokenizer:
+    """A model folder's tokenizer, read by the `tokenizers` package alone:
+    the ids mlx_lm's tokenizer gives, without the transformers objects
+    around it, which hold the vocabulary twice more (about 100 MB). Method
+    names are transformers' own."""
+
+    def __init__(self, folder):
+        import json
+
+        import tokenizers
+
+        self._tok = tokenizers.Tokenizer.from_file(os.path.join(folder, "tokenizer.json"))
+        with open(os.path.join(folder, "tokenizer_config.json"), encoding="utf-8") as f:
+            config = json.load(f)
+        # The config lists tokens tokenizer.json may lack (Qwen3's <think>).
+        for token_id, token in sorted(config.get("added_tokens_decoder", {}).items(), key=lambda t: int(t[0])):
+            if self._tok.token_to_id(token["content"]) is None:
+                self._tok.add_tokens([tokenizers.AddedToken(**token)])
+                assert self._tok.token_to_id(token["content"]) == int(token_id), token
+        eos = config.get("eos_token")
+        if isinstance(eos, dict):  # saved with its flags
+            eos = eos["content"]
+        self.eos_token_id = None if eos is None else self._tok.token_to_id(eos)
+
+    def encode(self, text, add_special_tokens=True):
+        return self._tok.encode(text, add_special_tokens=add_special_tokens).ids
+
+    def convert_ids_to_tokens(self, token_id):
+        return self._tok.id_to_token(token_id)
+
+    def get_vocab(self):
+        return self._tok.get_vocab()
+
+
 def load_mlx_model(model_id, quantize_bits=None, group_size=64, return_config=False):
-    """(model, tokenizer[, config]) of `model_id` (a Hugging Face id or a
-    local folder) through mlx_lm, with its Linear and Embedding layers
+    """(model, Tokenizer[, config]) of `model_id` (a Hugging Face id or a
+    local folder), the model through mlx_lm, with its Linear and Embedding layers
     quantized to `quantize_bits` (None: as saved) unless it was saved
     quantized. ContextLM loads this way, and tools/quantize_mlx.py too, so the
     model it saves quantized holds exactly the weights this makes."""
@@ -98,11 +133,17 @@ def load_mlx_model(model_id, quantize_bits=None, group_size=64, return_config=Fa
 
     resource.setrlimit = clamped
     try:
-        from mlx_lm import load
+        from mlx_lm.utils import load_model
     finally:
         resource.setrlimit = set_limit
 
-    model, tokenizer, config = load(model_id, return_config=True)
+    folder = model_id
+    if not os.path.isdir(folder):
+        from huggingface_hub import snapshot_download
+
+        folder = snapshot_download(model_id, allow_patterns=["*.json", "*.safetensors"])
+    model, config = load_model(pathlib.Path(folder))
+    tokenizer = Tokenizer(folder)
     if quantize_bits is not None:
         already_q = any(
             isinstance(m, nn.QuantizedLinear) for _, m in model.named_modules()
@@ -153,15 +194,9 @@ class ContextLM:
         sp = self.encode(" ")
         if len(sp) != 1:
             return self.np.empty(0, dtype=self.np.int32)
-        inner = getattr(self.tokenizer, "_tokenizer", self.tokenizer)
-        if not (hasattr(inner, "convert_ids_to_tokens") and hasattr(inner, "get_vocab")):
-            return self.np.empty(0, dtype=self.np.int32)
-        sp_piece = inner.convert_ids_to_tokens(sp[0])
-        if not isinstance(sp_piece, str) or not sp_piece:
-            return self.np.empty(0, dtype=self.np.int32)
-        vocab = inner.get_vocab()
+        sp_piece = self.tokenizer.convert_ids_to_tokens(sp[0])
         ids = sorted(
-            tid for piece, tid in vocab.items()
+            tid for piece, tid in self.tokenizer.get_vocab().items()
             if piece.startswith(sp_piece) and not piece.startswith(sp_piece * 2)
         )
         return self.np.array(ids, dtype=self.np.int32)
@@ -312,7 +347,7 @@ class ContextLM:
         # Qwen3-Base has no BOS; prepending EOS acts as the position-0 attention
         # sink (fixing distorted empty/short-context probabilities) and matches
         # the LoRA training format (colab/lora_finetune.ipynb).
-        eos = getattr(self.tokenizer, "eos_token_id", None)
+        eos = self.tokenizer.eos_token_id
         ids = ([eos] if eos is not None else []) + self.encode(body)
         self._feed_ids(ids)
 
@@ -402,7 +437,8 @@ class ContextLM:
         """Run one compiled batch=1 tree-attention pass for every prefix in
         `prefixes` not yet cached in `_prefix_lp` (plus any required ancestors).
         Returns the number of trie nodes evaluated on GPU."""
-        missing = [p for p in prefixes if p not in self._prefix_lp]
+        # A prefix may outlive an ancestor in the cache; scoring reads both.
+        missing = [p for p in prefixes if any(p[:d] not in self._prefix_lp for d in range(1, len(p) + 1))]
         if not missing:
             return 0
         nodes = []

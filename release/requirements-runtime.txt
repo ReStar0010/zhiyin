@@ -7,7 +7,7 @@
 # `uv pip check` that every dependency is satisfied: a new version of one of
 # these that needs another package fails the build until it is added here.
 
-# The LM: MLX and mlx-lm, which loads Qwen3 and its tokenizer.
+# The LM: MLX and mlx-lm, which loads Qwen3.
 mlx==0.32.5
 mlx-metal==0.32.5
 mlx-lm==0.32.2
@@ -18,7 +18,8 @@ pyyaml==6.0.4
 jinja2==3.1.6
 markupsafe==3.0.4
 
-# transformers (the tokenizer) and what it requires.
+# transformers (mlx-lm imports it), what it requires, and tokenizers, which
+# zhiyin/lm.py reads the LM's tokenizer with.
 transformers==5.24.1
 tokenizers==0.23.3
 safetensors==0.8.0

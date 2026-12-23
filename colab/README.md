@@ -30,7 +30,7 @@ colab/bundle.sh ~/Desktop/zhiyin-colab.tar.gz
   - UD GSD。
 - **不含**模型，也**不含**你的個人資料。
 
-**第一層的設定**：bundle 用的是打包當下 `zhiyin/engine.py` 裡的預設值。第一層調好之後再打包，或在筆記本裡用 `LAYER1` 指定。
+**第一層的設定**：bundle 用的是打包當下 `zhiyin/engine/tuning.py` 裡的預設值。第一層調好之後再打包，或在筆記本裡用 `LAYER1` 指定。
 
 ### 選項
 

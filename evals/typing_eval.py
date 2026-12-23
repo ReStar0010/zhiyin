@@ -36,9 +36,9 @@ each in the reading a typist would use (make_fair_reading).
 
 Each configuration runs in its own process (a worker), one after another,
 and stops with an error when what it asks for did not load (the PTT
-lexicon, the n-gram, its lattices). --override sets engine.py constants
+lexicon, the n-gram, its lattices). --override sets engine/tuning.py constants
 and Engine's kwargs in every worker, for tuning, leaving the cases as they
-are; the output records it, and a constant that engine.py reads only as it
+are; the output records it, and a constant that the engine reads only as it
 loads, which setting would not change, is refused. The report gives, per set, how many
 cases hold a word whose readings differ beyond tones (the typist's reading
 is then a guess), and per style and configuration, the top-1, top-4 (first
@@ -53,7 +53,7 @@ others.
 With --edit, each case is typed as an edit in the middle of its sentence:
 the text after the target in its source (AFTER_CHARS characters, as the
 front end sends it) follows the cursor, and the engine ranks with what of
-it is Chinese (engine.RIGHT_NGRAM_WEIGHT, RIGHT_LM_TOP). Only cases that
+it is Chinese (RIGHT_NGRAM_WEIGHT, RIGHT_LM_TOP). Only cases that
 Chinese text follows are drawn (so other cases than without --edit, for
 the same seed); for ptt, whose clauses never have any, word spans inside
 longer clauses (see ptt_candidates). Without --edit nothing follows the
@@ -80,6 +80,7 @@ Usage: .venv/bin/python evals/typing_eval.py [--sets ptt,gsd,personal]
 import argparse
 import ast
 import collections
+import glob
 import hashlib
 import inspect
 import itertools
@@ -106,14 +107,14 @@ from lm import make_segmenter, read_messages  # noqa: E402
 from char_ngram import toneless  # noqa: E402
 from progress import ProgressFile  # noqa: E402
 
-# name -> engine.MODERN_WEIGHT (the PTT words and counts merged into the
+# name -> MODERN_WEIGHT (the PTT words and counts merged into the
 # lexicon), Engine's ngram_fusion (PTT character n-grams with the LM), and
-# engine.py constants it sets (as --override does, whose own win). whole:
+# engine/tuning.py constants it sets (as --override does, whose own win). whole:
 # the n-gram as first built (d74c314), its lattice reading whole syllables
 # only; new: every default.
 WHOLE_SYLLABLES_ONLY = {
     "PREFIX_LATTICE": False, "LATTICE_STANDALONE_READINGS": False, "TYPED_BUT_LAST": 0.0,
-    "LM_BEAM_ABBREVIATED": None, "LM_KEEP_ABBREVIATED": None,
+    "BUT_LAST_NBEST": 0, "LM_BEAM_ABBREVIATED": None, "LM_KEEP_ABBREVIATED": None,
 }
 CONFIGS = {
     "base": {"modern_weight": 0.0, "ngram_fusion": False},
@@ -125,7 +126,7 @@ SETS = ("ptt", "gsd", "personal")
 QUOTABLE_SETS = {"ptt", "gsd"}  # public text; the personal set is the user's own
 PTT_FROM_YEAR = 2016  # older posts are written unlike today's
 GSD_FILES = [os.path.join(ROOT, "data", "ud_gsd", f"zh_gsd-ud-{part}.conllu") for part in ("dev", "test")]
-CONTEXT_CHARS = eg.CLIENT_CONTEXT_CHARS  # what the front end sends of the text before the cursor
+CONTEXT_CHARS = eg.tuning.CLIENT_CONTEXT_CHARS  # what the front end sends of the text before the cursor
 PAGE = 4  # candidates on the first page (Shift+1..4)
 
 
@@ -165,7 +166,7 @@ def make_fair_reading(readings, occ):
     """A function from a target's lexicon words to the syllables a typist
     would type for it (None if a character has no reading).
 
-    A character on its own that engine.STANDALONE_READINGS lists is typed
+    A character on its own that STANDALONE_READINGS lists is typed
     in the first reading given there, its commonest on its own (see the
     comment at it: 了 alone is ㄌㄜ˙, though 了解 has ㄌㄧㄠˇ). Inside a
     word the table does not apply: it is about characters on their own,
@@ -198,7 +199,7 @@ def make_fair_reading(readings, occ):
     the toneless styles' keys stay as they are. A word missing from the
     lexicon is read character by character, each as on its own.
     """
-    standalone = {ch: rs[0] for ch, rs in eg.STANDALONE_READINGS.items()}  # char -> the reading typed
+    standalone = {ch: rs[0] for ch, rs in eg.tuning.STANDALONE_READINGS.items()}  # char -> the reading typed
     use = collections.defaultdict(collections.Counter)  # char -> toneless syllable -> count
     toned_use = collections.defaultdict(collections.Counter)  # char -> syllable with its tone -> count
     for word, rs in readings.items():
@@ -589,7 +590,7 @@ def start_typing(engine, context, prev, after=""):
     engine.set_context(context, after=after or None)
     # When the context is empty and so was the engine's, both calls above
     # change nothing and the scores of the style before would stay.
-    engine._forget_scores()
+    engine.forget_scores()
     engine.prev = prev
 
 
@@ -632,34 +633,34 @@ def asked_parts(settings):
     return {
         "PTT lexicon": settings["modern_weight"] > 0,
         "n-gram fusion": fusion,
-        "prefix lattice": fusion and consts.get("PREFIX_LATTICE", eg.PREFIX_LATTICE),
+        "prefix lattice": fusion and consts.get("PREFIX_LATTICE", eg.tuning.PREFIX_LATTICE),
         "standalone readings": fusion and consts.get(
-            "LATTICE_STANDALONE_READINGS", eg.LATTICE_STANDALONE_READINGS),
+            "LATTICE_STANDALONE_READINGS", eg.tuning.LATTICE_STANDALONE_READINGS),
     }
 
 
 def loaded_parts(engine, lexicon):
     """{part: whether on} for what `engine` loaded of asked_parts' parts;
     `lexicon`: McBopomofo's alone."""
-    lattice = engine._lattice
+    fusion = engine.fusion
     return {
         "PTT lexicon": len(engine.readings) > len(lexicon.readings),
-        "n-gram fusion": engine.ngram is not None,
-        "prefix lattice": engine._prefix_lattice is not None,
-        # 誰 read ㄕㄨㄟˊ, its 讀音, which words rarely spell (_reading_in_use)
-        "standalone readings": lattice is not None and "誰" in lattice.chars.get("ㄕㄨㄟ", ()),
+        "n-gram fusion": fusion is not None,
+        "prefix lattice": fusion is not None and fusion.prefix_lattice is not None,
+        # 誰 read ㄕㄨㄟˊ, its 讀音, which words rarely spell (Lexicon.reading_in_use)
+        "standalone readings": fusion is not None and "誰" in fusion.lattice.chars.get("ㄕㄨㄟ", ()),
     }
 
 
 def right_context_parts(settings, use_lm):
     """{part: whether on} for the ways the engine ranks with the text after
-    the cursor, by engine.py's constants as set (settings_of's "const" are
+    the cursor, by engine/tuning.py's constants as set (settings_of's "const" are
     set before this is called): the n-gram's (RIGHT_NGRAM_WEIGHT, with
     n-gram fusion) and the LM's (RIGHT_LM_TOP)."""
     return {
-        "right n-gram": settings["ngram_fusion"] and eg.RIGHT_NGRAM_WEIGHT != 0 and eg.RIGHT_NGRAM_CHARS > 0
-                        and eg.RIGHT_CONTEXT_CHARS > 0,
-        "right LM": use_lm and eg.RIGHT_LM_TOP > 0 and eg.RIGHT_LM_CHARS > 0 and eg.RIGHT_CONTEXT_CHARS > 0,
+        "right n-gram": settings["ngram_fusion"] and eg.tuning.RIGHT_NGRAM_WEIGHT != 0 and eg.tuning.RIGHT_NGRAM_CHARS > 0
+                        and eg.tuning.RIGHT_CONTEXT_CHARS > 0,
+        "right LM": use_lm and eg.tuning.RIGHT_LM_TOP > 0 and eg.tuning.RIGHT_LM_CHARS > 0 and eg.tuning.RIGHT_CONTEXT_CHARS > 0,
     }
 
 
@@ -685,56 +686,49 @@ def run_lm_label(results):
 
 
 def constants_read_on_load():
-    """{constant: where} for engine.py's constants that it reads as it
-    loads: in a function's default (Engine's exact_top=EXACT_TOP) or at its
-    top level (VARIANT_CANONICAL is built from VARIANT_CLASSES). Setting
-    one afterwards would not change what was read."""
-    with open(eg.__file__, encoding="utf-8") as f:
-        tree = ast.parse(f.read())
-    found = {}
+    """{constant: where} for engine/tuning.py's constants that the engine
+    reads as it loads: in a function's default (Engine's
+    exact_top=tuning.EXACT_TOP), at a module's top level, or in tuning.py
+    itself (VARIANT_CANONICAL is built from VARIANT_CLASSES). Setting one
+    afterwards would not change what was read."""
     functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+    found = {}
+    for path in sorted(glob.glob(os.path.join(os.path.dirname(eg.__file__), "*.py"))):
+        module = os.path.basename(path)
+        with open(path, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
 
-    def note_defaults(function, owner):
-        args = function.args
-        positional = args.posonlyargs + args.args
-        pairs = list(zip(positional[len(positional) - len(args.defaults):], args.defaults))
-        pairs += [(arg, d) for arg, d in zip(args.kwonlyargs, args.kw_defaults) if d is not None]
-        for arg, default in pairs:
-            for name in ast.walk(default):
-                if isinstance(name, ast.Name):
-                    found.setdefault(name.id, f"the default of {owner}()'s {arg.arg}")
+        def note(node, where):
+            for part in ast.walk(node):
+                if isinstance(part, ast.Attribute) and getattr(part.value, "id", None) == "tuning":
+                    found.setdefault(part.attr, where)
+                elif module == "tuning.py" and isinstance(part, ast.Name) and isinstance(part.ctx, ast.Load):
+                    found.setdefault(part.id, where)
 
-    # ast.walk reaches a class before its methods, so they are named with it.
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef):
-            for method in node.body:
-                if isinstance(method, functions):
-                    note_defaults(method, f"{node.name}.{method.name}")
-        elif isinstance(node, functions):
-            note_defaults(node, node.name)
-    for node in tree.body:
-        if isinstance(node, functions + (ast.ClassDef,)):
-            continue
-        for name in ast.walk(node):
-            if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Load) and name.id.isupper():
-                found.setdefault(name.id, f"line {node.lineno}")
+        for node in ast.walk(tree):
+            if isinstance(node, functions):
+                for default in node.args.defaults + [d for d in node.args.kw_defaults if d is not None]:
+                    note(default, f"{module}, a default of {node.name}()")
+        for node in tree.body:
+            if not isinstance(node, functions + (ast.ClassDef,)):
+                note(node, f"{module} line {node.lineno}")
     return found
 
 
 def constant_problem(name, on_load):
-    """Why --override or a configuration may not set engine.py's constant
+    """Why --override or a configuration may not set engine/tuning.py's constant
     `name` (on_load: constants_read_on_load()), or None if it may: it must
-    be one engine.py reads when it ranks, not only as it loads."""
-    if not (name.isupper() and hasattr(eg, name)):
-        return f"engine.py has no constant {name}"
+    be one the engine reads when it ranks, not only as it loads."""
+    if not (name.isupper() and hasattr(eg.tuning, name)):
+        return f"engine/tuning.py has no constant {name}"
     if name in on_load:
-        return f"engine.py reads {name} as it loads ({on_load[name]}): setting it later would not change that"
+        return f"the engine reads {name} as it loads ({on_load[name]}): setting it later would not change that"
     return None
 
 
 def parse_overrides(text):
     """--override's JSON, {"const": {NAME: value}, "engine": {kwarg: value}},
-    checked against engine.py: a constant as constant_problem says, a kwarg
+    checked against the engine: a constant as constant_problem says, a kwarg
     one that Engine takes."""
     try:
         overrides = json.loads(text)
@@ -758,7 +752,7 @@ def parse_overrides(text):
 def settings_of(name, overrides):
     """Configuration `name`'s settings with what `overrides` changes of
     them: modern_weight (MODERN_WEIGHT), ngram_fusion, and "const", the
-    engine.py constants either sets."""
+    engine/tuning.py constants either sets."""
     config = CONFIGS[name]
     consts = {**config.get("const", {}), **overrides.get("const", {})}
     return {
@@ -785,7 +779,7 @@ def check_in_effect(name, engine, lexicon, overrides):
             why = (f"tools/modern_corpus.py build writes the PTT lexicon ({eg.MODERN}: lexicon.txt, counts.occ), "
                    f"chartable the n-gram ({eg.NGRAM}); see tools/fetch_data.sh")
         else:
-            why = "Engine.load_ngram did not build the lattices as engine.py's constants ask"
+            why = "Engine.load_ngram did not build the lattices as engine/tuning.py's constants ask"
         sys.exit(f"{name} asks for {describe(asked)}, but the engine has {describe(loaded)}. {why}")
     for kwarg, value in overrides.get("engine", {}).items():
         if kwarg == "use_lm":
@@ -806,7 +800,7 @@ def run_config(name, args, out_path):
     (in this process) and write the results to `out_path` as JSON."""
     overrides = args.override
     settings = settings_of(name, overrides)
-    eg.MODERN_WEIGHT = settings["modern_weight"]  # read by load_lexicon when an Engine starts
+    eg.tuning.MODERN_WEIGHT = settings["modern_weight"]  # read by load_lexicon when an Engine starts
     consts = f"; constants {json.dumps(settings['const'])}" if settings["const"] else ""
     print(f"-- {name}: {describe(asked_parts(settings))}"
           f" (PTT weight {settings['modern_weight']:g}{consts})", flush=True)
@@ -814,7 +808,7 @@ def run_config(name, args, out_path):
     # Only now, after the lexicon that draws and reads the cases: they never
     # depend on an override (of STANDALONE_READINGS, say).
     for const, value in settings["const"].items():
-        setattr(eg, const, value)
+        setattr(eg.tuning, const, value)
     kwargs = {"ngram_fusion": settings["ngram_fusion"], **overrides.get("engine", {})}
     backend = eg.lm_backend()
     if backend == "llama" and kwargs.get("use_lm", True) and not os.path.exists(eg.gguf_model()):
@@ -825,11 +819,11 @@ def run_config(name, args, out_path):
     right = right_context_parts(settings, kwargs.get("use_lm", True))
     if args.edit:
         print(f"   edit mode, text after the target: {describe(right)}", flush=True)
-        if eg.RIGHT_LM_TOP > 0 and not right["right LM"]:
+        if eg.tuning.RIGHT_LM_TOP > 0 and not right["right LM"]:
             why = ("use_lm leaves the engine without an LM" if not kwargs.get("use_lm", True) else
-                   f"RIGHT_LM_CHARS is {eg.RIGHT_LM_CHARS} and RIGHT_CONTEXT_CHARS {eg.RIGHT_CONTEXT_CHARS}:"
+                   f"RIGHT_LM_CHARS is {eg.tuning.RIGHT_LM_CHARS} and RIGHT_CONTEXT_CHARS {eg.tuning.RIGHT_CONTEXT_CHARS}:"
                    " the LM sees no text after the cursor")
-            sys.exit(f"{name}: RIGHT_LM_TOP is {eg.RIGHT_LM_TOP}, but {why}")
+            sys.exit(f"{name}: RIGHT_LM_TOP is {eg.tuning.RIGHT_LM_TOP}, but {why}")
     elif any(right.values()):
         print("   (no text after the cursor without --edit: the right context changes nothing)", flush=True)
     results = {"run": {"config": name, "seed": args.seed, "overrides": overrides, "lm": lm, "edit": args.edit}}
@@ -1005,7 +999,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--examples", type=int, default=5, help="failures shown per style and config (ptt, gsd)")
     ap.add_argument("--override", type=parse_overrides, default={}, metavar="JSON",
-                    help='for every configuration, engine.py constants and Engine kwargs: '
+                    help='for every configuration, engine/tuning.py constants and Engine kwargs: '
                          '{"const": {"NGRAM_NBEST": 20}, "engine": {"top_k": 80}}')
     ap.add_argument("--worker", metavar="CONFIG", help="run one configuration in this process, "
                     "writing its results to --out")

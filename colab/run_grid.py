@@ -54,7 +54,7 @@ def run_name(top, weight):
 def grid(tops, weights, const=None):
     """{name: override} for RIGHT_LM_TOP x RIGHT_LM_WEIGHT; RIGHT_LM_TOP 0
     (layer 2 off) once, as BASELINE, whatever the weight. `const`: further
-    engine.py constants for every run (layer 1's, say)."""
+    engine/tuning.py constants for every run (layer 1's, say)."""
     runs = {}
     for top in tops:
         for weight in ([weights[0]] if top == 0 else weights):
@@ -68,7 +68,7 @@ def code_digest():
     Python files of zhiyin/, evals/ and tools/ and, in a bundle,
     BUNDLE.json's record of the data files."""
     h = hashlib.sha256()
-    paths = [path for folder in CODE_DIRS for path in glob.glob(os.path.join(HERE, folder, "*.py"))]
+    paths = [path for folder in CODE_DIRS for path in glob.glob(os.path.join(HERE, folder, "**", "*.py"), recursive=True)]
     for path in sorted(paths):
         h.update(os.path.relpath(path, HERE).encode() + b"\0")
         with open(path, "rb") as f:

@@ -22,6 +22,7 @@ Usage:
 
 import argparse
 import collections
+import functools
 
 TONE_MARKS = "ˊˇˋ˙"
 TONE1 = "ˉ"  # first tone has no mark in the data; typed as space in Dachen.
@@ -38,6 +39,7 @@ def is_cjk(ch):
     )
 
 
+@functools.lru_cache(maxsize=None)  # one string per syllable, not one per use: the lexicon has 480,000
 def normalize_syllable(token):
     """Return the syllable as typed: symbols followed by exactly one tone mark.
 

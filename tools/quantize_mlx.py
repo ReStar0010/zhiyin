@@ -2,9 +2,9 @@
 """Save the LM for MLX already quantized, so the input method loads it as is.
 
 The daemon otherwise loads Qwen/Qwen3-0.6B-Base from the Hugging Face cache
-(downloading it once) and quantizes it to engine.QUANTIZE_BITS bits on every
+(downloading it once) and quantizes it to engine/tuning.py's QUANTIZE_BITS bits on every
 start. This does that once, through the same function
-(lm.load_mlx_model: mlx_lm.load, then nn.quantize with group size
+(lm.load_mlx_model: mlx_lm's load_model, then nn.quantize with group size
 64 and the default predicate, every Linear and Embedding layer), and saves
 the result to engine.MLX_MODEL with mlx_lm's save_model and save_config
 ("quantization": {"group_size": 64, "bits": 4} in config.json, so
@@ -37,7 +37,7 @@ import engine as eg  # noqa: E402
 from lm import load_mlx_model  # noqa: E402
 
 GROUP_SIZE = 64  # ContextLM's default, which engine.load_lm keeps
-# Copied unchanged from the snapshot: the tokenizer as mlx_lm loads it, the
+# Copied unchanged from the snapshot: the tokenizer as lm.Tokenizer loads it, the
 # end-of-text ids, and the model's license (Apache-2.0, shipped with it).
 COPIED = (
     "tokenizer.json", "tokenizer_config.json", "vocab.json", "merges.txt",
@@ -131,7 +131,7 @@ def main():
     import mlx.core as mx
 
     mx.set_default_device(mx.cpu if args.device == "cpu" else mx.gpu)
-    bits = eg.QUANTIZE_BITS
+    bits = eg.tuning.QUANTIZE_BITS
     if os.path.isdir(args.model):
         src = os.path.abspath(args.model)
         print(f"using local model directory: {src}")

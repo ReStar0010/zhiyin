@@ -14,7 +14,7 @@ of every Python package is in its `*.dist-info` folder under
   the McBopomofo contributors. MIT License; its text and copyright notice are
   in `data/mcbopomofo/LICENSE.txt`.
 - **Word list, word counts and character n-gram table derived from PTT**
-  (`data/corpora/ptt/`: `lexicon.txt`, `counts.occ`, `char3.pkl`), built by
+  (`data/corpora/ptt/`: `lexicon.txt`, `counts.occ`, `char3.pkl`, in the Mac app packed as `char3.npz`), built by
   `tools/modern_corpus.py` from the dataset
   [yuhuanstudio/PTT-pretrain-zhtw](https://huggingface.co/datasets/yuhuanstudio/PTT-pretrain-zhtw)
   (revision `3b42347ee67a350a2109e3416c896c4700eeaa9d`), posts from PTT

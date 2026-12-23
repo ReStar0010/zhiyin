@@ -1,0 +1,82 @@
+"""Rescues mistyped input: words one wrong or missing key away, when the LM
+finds them far likelier than anything the keys spell."""
+
+from . import tuning
+from .zhuyin import INITIALS, KEY_OF, category, segmentations
+
+_KEY_ROWS = ("1234567890-", "qwertyuiop", "asdfghjkl;", "zxcvbnm,./")
+_SOUND_ALIKE = (
+    ("ㄋ", "ㄌ"), ("ㄓ", "ㄗ"), ("ㄔ", "ㄘ"), ("ㄕ", "ㄙ"),
+    ("ㄈ", "ㄏ"), ("ㄅ", "ㄈ"), ("ㄉ", "ㄗ"),
+)
+
+
+def _neighbors():
+    """{initial: the initials it is easily mistaken for}: those one key away
+    in the same row or column (the rows taken as a grid, not staggered), and
+    those often confused in Taiwanese Mandarin."""
+    place = {key: (r, c) for r, row in enumerate(_KEY_ROWS) for c, key in enumerate(row)}
+    neighbors = {a: set() for a in INITIALS}
+    for a in INITIALS:
+        for b in INITIALS:
+            (row_a, col_a), (row_b, col_b) = place[KEY_OF[a]], place[KEY_OF[b]]
+            if abs(row_a - row_b) + abs(col_a - col_b) == 1:
+                neighbors[a].add(b)
+    for a, b in _SOUND_ALIKE:
+        neighbors[a].add(b)
+        neighbors[b].add(a)
+    return {initial: sorted(others) for initial, others in neighbors.items()}
+
+
+NEIGHBORS = _neighbors()
+
+
+def rescue(engine, symbols, ranked):
+    """`ranked`, with the words one key away in front that beat its first by
+    FUZZY_PENALTY nats of LM score. Nothing to rescue when the first is a
+    common lexicon word, one the user committed before, or a copied one."""
+    first = ranked[0]
+    lexicon = engine.lexicon
+    if (
+        (first in lexicon.readings and lexicon.occ.get(first, 0) >= tuning.FUZZY_GATE_OCC)
+        or engine.personal.uni.get(first, 0) > 0
+        or first in engine.copied.active()
+    ):
+        return ranked
+    words = _words_near(engine, symbols, exclude=ranked[:4])
+    if not words:
+        return ranked
+    known = engine.scores.exact.get(first)
+    logps = engine.scores.of(words if known is not None else words + [first])
+    to_beat = logps[first] if known is None else known
+    rescued = sorted((w for w in words if logps[w] - tuning.FUZZY_PENALTY > to_beat), key=lambda w: -logps[w])
+    return rescued + [w for w in ranked if w not in rescued]
+
+
+def _words_near(engine, symbols, exclude):
+    """Up to FUZZY_MAX_CANDS lexicon words of 2+ characters that some variant
+    of the symbols types in order, the most used first."""
+    lexicon, uni = engine.lexicon, engine.personal.uni
+    counts = {}
+    for variant in _variants(symbols):
+        for groups, split_cost in segmentations(variant):
+            if split_cost > 0 or len(groups) < 2:
+                continue
+            for word, quality, _ in lexicon.match(groups):
+                if quality or word in exclude:
+                    continue
+                corpus, own = lexicon.occ.get(word, 0), uni.get(word, 0)
+                if corpus >= tuning.FUZZY_MIN_OCC or own > 0:
+                    counts[word] = corpus + own * tuning.FUZZY_PERSONAL_WEIGHT
+    return sorted(counts, key=lambda w: -counts[w])[:tuning.FUZZY_MAX_CANDS]
+
+
+def _variants(symbols):
+    """The symbols with one initial mistaken for a neighbor, or with the first
+    initial left out, when they start with none."""
+    for i, symbol in enumerate(symbols):
+        for other in NEIGHBORS.get(symbol, ()):
+            yield symbols[:i] + [other] + symbols[i + 1:]
+    if category(symbols[0]) in (1, 2):
+        for initial in INITIALS:
+            yield [initial] + symbols

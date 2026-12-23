@@ -50,6 +50,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "zhiyin"))
 import char_ngram  # noqa: E402
+import collision_stats as cs  # noqa: E402
 import engine as eg  # noqa: E402
 
 # Where the daemon writes the log; where it would, when the log is off now
@@ -141,7 +142,7 @@ def load(paths):
 @functools.cache
 def lexicon_readings():
     """Word -> its readings (tuples of syllables), from the lexicon."""
-    return eg.cs.load_readings(
+    return cs.load_readings(
         os.path.join(eg.LEXICON, "BPMFMappings.txt"), os.path.join(eg.LEXICON, "BPMFBase.txt")
     )
 
@@ -162,7 +163,7 @@ def first_symbols(char):
 
 def char_syllables(text):
     """For each character of `text`, {toneless syllable: 0.0} (the shape
-    engine.Engine._align takes): the text's own readings if the lexicon has
+    of eg.align's toneless readings): the text's own readings if the lexicon has
     it as a word, else each character's readings."""
     readings = lexicon_readings()
     out = [{} for _ in text]
@@ -181,7 +182,7 @@ def spells(symbols, text):
     """Whether toneless `symbols` type `text`, each character as its first
     symbol, some of its symbols in order or all of them."""
     syllables = char_syllables(text)
-    return all(syllables) and eg.Engine._align(syllables, symbols) is not None
+    return all(syllables) and eg.align([(plain, None) for plain in syllables], symbols) is not None
 
 
 def one_typo_fixes(symbols, text):

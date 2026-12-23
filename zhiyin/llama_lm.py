@@ -274,7 +274,8 @@ class LlamaContextLM:
         nodes evaluated."""
         if protect is None:
             protect = {p[:d] for p in prefixes for d in range(1, len(p) + 1)}
-        missing = [p for p in prefixes if p not in self._prefix_lp]
+        # A prefix may outlive an ancestor in the cache; scoring reads both.
+        missing = [p for p in prefixes if any(p[:d] not in self._prefix_lp for d in range(1, len(p) + 1))]
         if not missing:
             return 0
         nodes, node_id = [], {}

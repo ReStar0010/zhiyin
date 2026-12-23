@@ -42,8 +42,8 @@ jobs:
           fi
           python -m pip install --no-index --find-links ~/.cache/zhiyin-wheels -r release/requirements-llama.txt
 
-      - name: Run cross-platform test suite
-        run: python -m unittest -v tests/test_cross_platform.py
+      - name: Run the tests
+        run: python -m unittest discover -v -s tests
 
       - name: Verify IBus front end with system python3-gi under xvfb
         run: |
@@ -83,8 +83,8 @@ jobs:
           }
           python -m pip install --no-index --find-links $wheelDir -r release/requirements-llama.txt
 
-      - name: Run cross-platform test suite (real Windows msvcrt + TCP auth + PIME + llama.cpp)
-        run: python -m unittest -v tests/test_cross_platform.py
+      - name: Run the tests (real Windows msvcrt + TCP auth + PIME + llama.cpp)
+        run: python -m unittest discover -v -s tests
 
       - name: Check PowerShell script syntax
         shell: pwsh

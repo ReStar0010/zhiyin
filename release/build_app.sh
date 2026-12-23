@@ -12,7 +12,7 @@
 #   Contents/Resources/org.zhiyin.engine.app.plist
 #                                      the login agent, which postinstall
 #                                      puts in /Library/LaunchAgents
-#   Contents/Resources/engine/         zhiyin/engine.py and the modules it
+#   Contents/Resources/engine/         zhiyin/engine/ and the modules it
 #                                      imports, ime/server.py, sync.py,
 #                                      settings.py, and the BUNDLED mark
 #   Contents/Resources/data/           the lexicons, the PTT n-gram table and
@@ -160,7 +160,7 @@ find "$RES/python" \( -name __pycache__ -type d -prune -exec rm -rf {} + \) -o \
 
 # --- The engine --------------------------------------------------------------
 # The checkout's layout, so each script finds the others as it does there:
-# engine/zhiyin/ holds zhiyin/engine.py and what it imports at load
+# engine/zhiyin/ holds zhiyin/engine/ and what it imports at load
 # (char_ngram, collision_stats, lm; llama_lm only for the llama.cpp backend,
 # which the app does not use), and engine/ime/ the daemon and the user's
 # tools, which put ../zhiyin on sys.path. The app runs engine/ime/server.py
@@ -168,13 +168,15 @@ find "$RES/python" \( -name __pycache__ -type d -prune -exec rm -rf {} + \) -o \
 # uninstaller stop it by that path).
 ENGINE="$RES/engine"
 mkdir -p "$ENGINE/zhiyin" "$ENGINE/ime"
-for f in engine.py lm.py collision_stats.py char_ngram.py platforms.py; do
+for f in lm.py collision_stats.py char_ngram.py platforms.py; do
   cp "$ROOT/zhiyin/$f" "$ENGINE/zhiyin/"
 done
+mkdir "$ENGINE/zhiyin/engine"
+cp "$ROOT"/zhiyin/engine/*.py "$ENGINE/zhiyin/engine/"
 for f in server.py sync.py settings.py; do
   cp "$ROOT/ime/$f" "$ENGINE/ime/"
 done
-# engine.BUNDLED_MARK (engine/BUNDLED, beside zhiyin/): the user's files in
+# BUNDLED_MARK of zhiyin/engine/paths.py, beside zhiyin/: the user's files in
 # Application Support even when these scripts are run by hand, without the
 # app's environment.
 echo "Zhiyin $VERSION" > "$ENGINE/BUNDLED"
@@ -193,6 +195,15 @@ for f in "${DATA_FILES[@]}"; do
   mkdir -p "$(dirname "$RES/data/$f")"
   cp "$ROOT/data/$f" "$RES/data/$f"
 done
+# The n-gram table packed, instead of the pickle: a tenth of the memory, and
+# the app unpickles nothing.
+"$PY" -I -B -c "
+import os, sys
+sys.path.insert(0, '$ENGINE/zhiyin')
+import char_ngram
+char_ngram.save_packed('$RES/data/corpora/ptt/char3.pkl')
+os.remove('$RES/data/corpora/ptt/char3.pkl')
+" || die "the n-gram table could not be packed"
 mkdir -p "$RES/data/models"
 cp -R "$ROOT/data/models/$MLX_MODEL_NAME" "$RES/data/models/"
 rm -f "$RES/data/models/$MLX_MODEL_NAME/README.md"  # mlx_lm's generated card, if any
@@ -239,11 +250,11 @@ env -i HOME="$SMOKE_HOME" ZHIYIN_BUNDLED=1 ZHIYIN_DATA="$RES/data" HF_HUB_OFFLIN
   "$PY" -I -B -c "
 import os, sys
 sys.path.insert(0, '$ENGINE/zhiyin')
-import engine, mlx.core, mlx_lm, transformers  # noqa
+import char_ngram, engine, mlx.core, mlx_lm, transformers  # noqa
 assert engine.BUNDLED and engine.DATA == '$RES/data', engine.DATA
 assert engine.PERSONAL.startswith('$SMOKE_HOME/'), engine.PERSONAL
 assert engine.log_path() is None
-assert os.path.isdir(engine.MLX_MODEL) and os.path.exists(engine.NGRAM)
+assert os.path.isdir(engine.MLX_MODEL) and char_ngram.table_file(engine.NGRAM)
 print('smoke test: engine', engine.DATA, '| mlx', mlx.core.__version__)
 "
 env -i HOME="$SMOKE_HOME" "$PY" -I -B -c "

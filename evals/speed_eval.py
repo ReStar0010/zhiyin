@@ -75,27 +75,27 @@ def main():
             first = [s[0] for s in reading]
             for i in range(1, len(first) + 1):  # 1. as typed, key by key
                 keystrokes += 1
-                engine._forget_scores()
-                engine.exact_top = eg.EXACT_TOP
+                engine.forget_scores()
+                engine.exact_top = eg.tuning.EXACT_TOP
                 t = time.perf_counter()
                 pruned, _ = engine.rank(first[:i])
                 pruned_ms.append(1000 * (time.perf_counter() - t))
-                engine._forget_scores()
+                engine.forget_scores()
                 engine.exact_top = None
                 t = time.perf_counter()
                 exact, _ = engine.rank(first[:i])
                 exact_ms.append(1000 * (time.perf_counter() - t))
-                if pruned[: eg.EXACT_TOP] != exact[: eg.EXACT_TOP]:
+                if pruned[: eg.tuning.EXACT_TOP] != exact[: eg.tuning.EXACT_TOP]:
                     mismatches.append((form, "".join(first[:i]), pruned[:9], exact[:9]))
                     top1_diff += pruned[0] != exact[0]
-            engine.exact_top = eg.EXACT_TOP
+            engine.exact_top = eg.tuning.EXACT_TOP
 
             on, _ = engine.rank(first)  # 2. correct typing, swaps on vs off
             engine.swaps = False
             off, _ = engine.rank(first)
             engine.swaps = True
             correct["n"] += 1
-            correct["same"] += on[: eg.EXACT_TOP] == off[: eg.EXACT_TOP]
+            correct["same"] += on[: eg.tuning.EXACT_TOP] == off[: eg.tuning.EXACT_TOP]
             correct["top1"] += on[:1] == off[:1]
 
             for style, keys in (("full", list("".join(reading))), ("first", first)):

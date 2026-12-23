@@ -1,0 +1,55 @@
+"""Where the engine's files are: the read-only data, the user's own files."""
+
+import os
+
+import char_ngram
+import platforms
+
+# The folder holding zhiyin/ and ime/: the checkout, or the app's
+# Contents/Resources/engine.
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Two ways to run: from this checkout (a "repo run", the developer's setup),
+# or from the installed app (a "bundled run": release/build_app.sh copies
+# zhiyin/ and ime/'s Python files to Zhiyin.app/Contents/Resources/engine and
+# the data they read to Contents/Resources/data, both read-only and signed).
+# A bundled run is one with ZHIYIN_BUNDLED=1 in the environment (the app and
+# its login agent set it) or with the BUNDLED_MARK file that build_app.sh
+# writes in ROOT, beside zhiyin/ (so the bundled ime/sync.py works when run
+# by hand). It keeps the user's own files in SUPPORT instead of
+# data/personal/.
+BUNDLED_MARK = os.path.join(ROOT, "BUNDLED")
+BUNDLED = os.environ.get("ZHIYIN_BUNDLED") == "1" or os.path.exists(BUNDLED_MARK)
+# Where the read-only data lives (lexicons, the n-gram table, the LM):
+# ZHIYIN_DATA if set, else the checkout's data/; in the app, data/ beside
+# ROOT (Resources/data beside Resources/engine). A checkout never looks
+# above ROOT: a sibling data/ there is someone else's.
+DATA = os.environ.get("ZHIYIN_DATA") or (
+    os.path.join(os.path.dirname(ROOT), "data")
+    if BUNDLED and not os.path.isdir(os.path.join(ROOT, "data"))
+    else os.path.join(ROOT, "data")
+)
+LEXICON = os.path.join(DATA, "mcbopomofo")
+# Words and counts from modern writing (tools/modern_corpus.py build), merged
+# with McBopomofo's when present (tuning.MODERN_WEIGHT), and the character
+# n-gram of the same text (its chartable).
+MODERN = os.path.join(DATA, "corpora", "ptt")
+NGRAM = os.path.join(MODERN, char_ngram.TABLE_NAME)
+GGUF_MODEL = os.path.join(DATA, "models", "qwen3-0.6b-base-q4_k_m.gguf")
+LM_ID = "Qwen/Qwen3-0.6B-Base"
+# The same LM saved already quantized to tuning.QUANTIZE_BITS for MLX by
+# tools/quantize_mlx.py (weights identical to quantizing at load time); the
+# release ships it, so the installed app never reaches the network.
+MLX_MODEL = os.path.join(DATA, "models", "qwen3-0.6b-base-mlx-4bit")
+SUPPORT = platforms.SUPPORT
+# Where SUPPORT was before the input method was renamed 知音 (config.adopt_old_support).
+OLD_SUPPORT = platforms.OLD_SUPPORT
+CONFIG = os.path.join(SUPPORT, "config.json")  # {"sync_dir": "...", "log": ...}; see config.read_config
+# The user's own files, unless sync moves the counts (config.storage()): the
+# checkout's data/personal/ for a repo run (never under ZHIYIN_DATA, which
+# may point at a copy of the public data only), SUPPORT for a bundled run.
+PERSONAL_DIR = SUPPORT if BUNDLED else os.path.join(ROOT, "data", "personal")
+PERSONAL = os.path.join(PERSONAL_DIR, "model.json")
+MESSAGES = os.path.join(PERSONAL_DIR, "messages.jsonl")
+# The typing log (ime/server.py, ime/log_report.py), written only when turned
+# on: see config.log_path().
+DEFAULT_LOG = os.path.join(PERSONAL_DIR, "ime_log.jsonl")

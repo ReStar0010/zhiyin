@@ -4,7 +4,7 @@
 #
 # Layout inside Zhiyin-<VERSION>-windows-x64\:
 #   python\                     CPython 3.12 (python-build-standalone) + llama-cpp-python
-#   engine\zhiyin\              engine.py, lm.py, llama_lm.py, collision_stats.py,
+#   engine\zhiyin\              engine\, lm.py, llama_lm.py, collision_stats.py,
 #                               char_ngram.py, platforms.py
 #   engine\ime\                 server.py, sync.py, settings.py,
 #                               windows\pime\{zhiyin_pime.py,ime.json}
@@ -124,12 +124,13 @@ try {
     # --- Engine ------------------------------------------------------------
     $Engine = Join-Path $Stage "engine"
     New-Item -ItemType Directory -Force -Path `
-        (Join-Path $Engine "zhiyin"), `
+        (Join-Path $Engine "zhiyin\engine"), `
         (Join-Path $Engine "ime\windows\pime") | Out-Null
 
-    foreach ($f in @("engine.py", "lm.py", "llama_lm.py", "collision_stats.py", "char_ngram.py", "platforms.py")) {
+    foreach ($f in @("lm.py", "llama_lm.py", "collision_stats.py", "char_ngram.py", "platforms.py")) {
         Copy-Item (Join-Path $Root "zhiyin\$f") (Join-Path $Engine "zhiyin\$f")
     }
+    Copy-Item (Join-Path $Root "zhiyin\engine\*.py") (Join-Path $Engine "zhiyin\engine")
     foreach ($f in @("server.py", "sync.py", "settings.py")) {
         Copy-Item (Join-Path $Root "ime\$f") (Join-Path $Engine "ime\$f")
     }

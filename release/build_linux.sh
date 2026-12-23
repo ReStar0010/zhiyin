@@ -5,7 +5,7 @@
 #
 # Layout inside zhiyin-<VERSION>-linux-x86_64/:
 #   python/                    CPython 3.12 (python-build-standalone) + llama-cpp-python
-#   engine/zhiyin/             engine.py, lm.py, llama_lm.py, collision_stats.py,
+#   engine/zhiyin/             engine/, lm.py, llama_lm.py, collision_stats.py,
 #                              char_ngram.py, platforms.py
 #   engine/ime/                server.py, sync.py, settings.py, linux/ibus/ibus_zhiyin.py
 #   engine/BUNDLED             marks a bundled run (user data -> ~/.local/share/zhiyin)
@@ -121,9 +121,11 @@ find "$STAGE/python" -name '*.py[co]' -delete
 # --- Engine ----------------------------------------------------------------
 ENGINE="$STAGE/engine"
 mkdir -p "$ENGINE/zhiyin" "$ENGINE/ime/linux/ibus"
-for f in engine.py lm.py llama_lm.py collision_stats.py char_ngram.py platforms.py; do
+for f in lm.py llama_lm.py collision_stats.py char_ngram.py platforms.py; do
   cp "$ROOT/zhiyin/$f" "$ENGINE/zhiyin/"
 done
+mkdir "$ENGINE/zhiyin/engine"
+cp "$ROOT"/zhiyin/engine/*.py "$ENGINE/zhiyin/engine/"
 for f in server.py sync.py settings.py; do
   cp "$ROOT/ime/$f" "$ENGINE/ime/"
 done

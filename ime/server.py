@@ -17,6 +17,10 @@ One JSON object per line in each direction:
   {"op": "commit_english", "word": "Rust", "context": ...} -> {"ok": true}
       an English word typed outside the candidates; learned as a term
       once seen twice (also from English found in "context")
+  {"op": "boost", "text": ...} -> {"ok": true}    text just copied
+  {"op": "screen", "text": ...} -> {"ok": true}   text above the field a
+      message is started in ("": none); both rank its words higher for a
+      while, are kept in memory only and never logged
   {"op": "abandon", "log": {...}} -> {"ok": true}
       a word given up before commit: appends "log" to ime_log.jsonl (when
       the log is on) with "event": "abandon" and the context; nothing is
@@ -181,8 +185,7 @@ class Service:
                         continue
                     with self.lock:
                         if self.engine.personal.apply_others(result):
-                            self.engine.index_learned_phrases()
-                            self.engine._invalidate_matches(None)
+                            self.engine.counts_changed()
 
     def flush_save(self):
         """Synchronously save counts after waiting for any background write."""
@@ -195,8 +198,7 @@ class Service:
             result = eg.PersonalModel.write_and_scan(snapshot, wait=False)
             with self.lock:
                 if self.engine.personal.apply_others(result):
-                    self.engine.index_learned_phrases()
-                    self.engine._invalidate_matches(None)
+                    self.engine.counts_changed()
 
     def stop_background(self):
         with self._state_lock:
@@ -310,6 +312,12 @@ class Service:
                 text = req.get("text")
                 if isinstance(text, str) and text:
                     self.engine.boost_text(text)
+                return {"ok": True}
+            if op == "screen":
+                # As above: never logged, memory only (engine/on_screen.py).
+                text = req.get("text")
+                if isinstance(text, str):
+                    self.engine.set_screen_text(text)
                 return {"ok": True}
             ctx = req.get("context")
             after = req.get("after") if isinstance(req.get("after"), str) else None
@@ -505,11 +513,11 @@ def main():
     log(f"personal counts: {personal.path}; typing log: {log_path or 'off'}; loading the lexicon…")
     # Serve as soon as the lexicon is in: frequency ranking first, the LM's
     # once it has loaded (in the background, a second or two later), then
-    # with the n-gram fusion (see eg.NGRAM_WEIGHT) under a second after that.
+    # with the n-gram fusion (see engine/tuning.py's NGRAM_WEIGHT) under a second after that.
     engine = eg.Engine(
         personal,
         use_lm=False,
-        prefix_budget=None if args.exact else eg.PREFIX_BUDGET,
+        prefix_budget=None if args.exact else eg.tuning.PREFIX_BUDGET,
     )
     service = Service(
         engine,
@@ -528,7 +536,7 @@ def main():
 
     def load_and_attach_lm():
         try:
-            lm = eg.load_lm(quantize_bits=None if args.bf16 else eg.QUANTIZE_BITS)
+            lm = eg.load_lm(quantize_bits=None if args.bf16 else eg.tuning.QUANTIZE_BITS)
             lm.reset("")
             lm.warmup_tree()
         except Exception as exc:  # keep serving with frequency ranking

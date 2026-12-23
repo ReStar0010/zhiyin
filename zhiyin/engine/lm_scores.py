@@ -1,0 +1,117 @@
+"""What the LM says of each candidate in the current context: exact scores,
+and until those are computed, upper bounds that cost no pass."""
+
+import time
+
+
+class LmScores:
+    """Remembered until the context changes (forget)."""
+
+    def __init__(self, lm):
+        self.lm = lm
+        self.exact = {}  # word -> log P(word | context)
+        self.bounds = {}  # word -> an upper bound of it, for the others looked up
+        self._right = {}  # (word, text after the cursor) -> log P(the text | context + word)
+        self.seconds = 0.0  # spent in the LM since the caller last reset it
+
+    def forget(self):
+        """The context changed."""
+        self.exact.clear()
+        self.bounds.clear()
+        self._right.clear()
+        self.lm.clear_prefix_cache()
+
+    def look_up(self, words):
+        """Give each word a score or a bound, without a pass: the first
+        token's log-probability is exact for a word of one token, a bound
+        for a longer one."""
+        t = time.perf_counter()
+        new = [w for w in words if w not in self.exact and w not in self.bounds]
+        if new:
+            for w, logp, tokens in zip(new, *self.lm.first_token(new)):
+                (self.exact if tokens == 1 else self.bounds)[w] = logp
+        self.seconds += time.perf_counter() - t
+        self.tighten(words)
+
+    def tighten(self, words):
+        """Lower the words' bounds by the token prefixes already evaluated, or
+        settle them where all are."""
+        t = time.perf_counter()
+        for w in words:
+            bound = self.bounds.get(w)
+            if bound is None:
+                continue
+            logp, exact = self.lm.partial_score(w)
+            if logp is None:
+                continue
+            if exact:
+                self.exact[w] = logp
+                del self.bounds[w]
+            elif logp < bound:
+                self.bounds[w] = logp
+        self.seconds += time.perf_counter() - t
+
+    def score(self, words):
+        """Exact scores for `words`, which have bounds; one pass."""
+        for w, logp in self.of(words).items():
+            self.exact[w] = logp
+            del self.bounds[w]
+
+    def of(self, words):
+        """{word: log P(word | context)}, not remembered; one pass at most."""
+        t = time.perf_counter()
+        scores = dict(zip(words, self.lm.score_tree(words))) if words else {}
+        self.seconds += time.perf_counter() - t
+        return scores
+
+    def first_logp(self, word):
+        """The log-probability of the word's first token."""
+        return float(self.lm._last_lp_np[self.lm.encode_cand(word)[0]]) - self.lm._space_logz
+
+    # ------------------------------------------------------------ what a pass costs
+
+    def prefixes(self, word):
+        """The token prefixes a pass must evaluate to score `word`."""
+        ids = self.lm.encode_cand(word)
+        return {tuple(ids[:d]) for d in range(1, len(ids))}
+
+    def evaluated(self, prefix):
+        return prefix in self.lm._prefix_lp
+
+    def fit(self, words, budget):
+        """Whether scoring `words` takes at most `budget` new prefixes."""
+        new = set()
+        for w in words:
+            new.update(p for p in self.prefixes(w) if not self.evaluated(p))
+            if len(new) > budget:
+                return False
+        return True
+
+    # ------------------------------------------------------------ the text after the cursor
+
+    def right_logps(self, words, right):
+        """log P(`right` | context + word) for each of `words`: the tokens of
+        `right` scored after the word's own, through the prefixes after the
+        context that both backends evaluate as one tree, so the words' own
+        prefixes are mostly evaluated already. The word and `right` are
+        tokenized apart: every word is followed by the same tokens, which
+        keeps their scores comparable, though a token across the boundary
+        is never tried. Without a tree pass (no context fed yet: rare), the
+        LM's score of each word with `right`, tokenized together, less the
+        word's alone, which costs two passes."""
+        t = time.perf_counter()
+        lm = self.lm
+        new = [w for w in dict.fromkeys(words) if (w, right) not in self._right]
+        if new and lm.has_tree_kernel():
+            tail = lm.encode(right)
+            ids = {w: lm.encode_cand(w) + tail for w in new}
+            steps = {w: range(len(s) - len(tail), len(s)) for w, s in ids.items()}
+            lm._eval_prefixes(list(dict.fromkeys(tuple(ids[w][:d]) for w in new for d in steps[w])))
+            for w, s in ids.items():
+                self._right[w, right] = sum(float(lm._prefix_lp[tuple(s[:d])][s[d]]) for d in steps[w])
+        elif new:
+            both = lm.score_tree([w + right for w in new])
+            for w, logp, word_logp in zip(new, both, lm.score_tree(new)):
+                self._right[w, right] = logp - word_logp
+        self.seconds += time.perf_counter() - t
+        return [self._right[w, right] for w in words]
