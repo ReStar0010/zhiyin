@@ -6,14 +6,14 @@
 #
 # It disables the input source (the app's own --unregister), unloads the
 # login agent, stops the input method and its ranking daemon (which saves
-# first), deletes the login agent /Library/LaunchAgents/
-# org.zhiyin.engine.app.plist and /Library/Input Methods/Zhiyin.app, and
-# forgets the package.
+# first), takes back the Accessibility permission of 參考畫面上的字, deletes
+# the login agent /Library/LaunchAgents/org.zhiyin.engine.app.plist and
+# /Library/Input Methods/Zhiyin.app, and forgets the package.
 # Your learned words, settings and typing log (if you turned it on) stay in
 # ~/Library/Application Support/Zhiyin, for a later install; --purge deletes
-# that folder too, and a typing log kept elsewhere (settings.py log PATH) with
-# its monthly files. A sync folder (ime/sync.py), which holds the learned
-# words while sync is on, is never touched.
+# that folder too, the input menu's settings, and a typing log kept elsewhere
+# (settings.py log PATH) with its monthly files. A sync folder (ime/sync.py),
+# which holds the learned words while sync is on, is never touched.
 # Afterwards remove 知音 from System Settings → Keyboard → Input Sources if it
 # is still listed (it goes for good at the next login).
 set -uo pipefail
@@ -47,6 +47,8 @@ if pkill -TERM -f 'Zhiyin\.app/Contents/Resources/engine/ime/server\.py'; then
   done
 fi
 
+# The permission of 參考畫面上的字, while macOS still knows the app.
+tccutil reset Accessibility org.zhiyin.inputmethod.Zhiyin >/dev/null 2>&1 || true
 if [ -d "$APP" ]; then
   echo "deleting $APP and its login agent (administrator password needed)"
   sudo rm -rf "$APP" || { echo "could not delete $APP" >&2; exit 1; }
@@ -79,6 +81,7 @@ if [ -n "$PURGE" ]; then
     echo "kept the typing log $LOG (not a full path); delete it yourself"
   fi
   rm -rf "$SUPPORT" && echo "deleted $SUPPORT (learned words, settings, typing log)"
+  defaults delete org.zhiyin.inputmethod.Zhiyin >/dev/null 2>&1 || true  # the input menu's settings
 else
   echo "kept $SUPPORT (learned words, settings); --purge deletes it"
   if [ -n "$LOG" ]; then

@@ -129,14 +129,14 @@ setup again.
 
 ## Runtime layout
 
-| Path in `Zhiyin.app/Contents/`          | What                                                                                                                                                                                                                                                      |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MacOS/Zhiyin`                          | The input method. `--register`, `--unregister`, `--run-daemon` run the installer's, the uninstaller's and the login agent's jobs instead (`ime/macos/Setup.swift`).                                                                                       |
-| `Resources/python/`                     | CPython 3.12 and the runtime packages. Started as `python3 -I -B engine/ime/server.py`, with `ZHIYIN_BUNDLED=1`, `ZHIYIN_DATA=Resources/data` and `HF_HUB_OFFLINE=1`.                                                                                     |
-| `Resources/engine/`                     | The checkout's layout: `zhiyin/engine.py`, `zhiyin/lm.py`, `zhiyin/char_ngram.py`, `zhiyin/collision_stats.py`, `zhiyin/platforms.py`, `ime/server.py`, `ime/sync.py`, `ime/settings.py`, and the `BUNDLED` mark beside `zhiyin/` (see `engine.BUNDLED`). |
-| `Resources/data/`                       | McBopomofo, the PTT lexicon, counts and n-gram table, `models/qwen3-0.6b-base-mlx-4bit/`.                                                                                                                                                                 |
-| `Resources/org.zhiyin.engine.app.plist` | The login agent, which postinstall copies to `/Library/LaunchAgents/`.                                                                                                                                                                                    |
-| `Resources/org.zhiyin.register.plist`   | The one-shot job postinstall loads to enable 知音 again after the install.                                                                                                                                                                                |
+| Path in `Zhiyin.app/Contents/`          | What                                                                                                                                                                                                                                                    |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MacOS/Zhiyin`                          | The input method. `--register-later`, `--unregister`, `--run-daemon` run the installer's, the uninstaller's and the login agent's jobs instead, and `--register` the installer's at once, by hand (`ime/macos/Setup.swift`).                            |
+| `Resources/python/`                     | CPython 3.12 and the runtime packages. Started as `python3 -I -B engine/ime/server.py`, with `ZHIYIN_BUNDLED=1`, `ZHIYIN_DATA=Resources/data` and `HF_HUB_OFFLINE=1`.                                                                                   |
+| `Resources/engine/`                     | The checkout's layout: `zhiyin/engine/`, `zhiyin/lm.py`, `zhiyin/char_ngram.py`, `zhiyin/collision_stats.py`, `zhiyin/platforms.py`, `ime/server.py`, `ime/sync.py`, `ime/settings.py`, and the `BUNDLED` mark beside `zhiyin/` (see `engine.BUNDLED`). |
+| `Resources/data/`                       | McBopomofo, the PTT lexicon, counts and n-gram table, `models/qwen3-0.6b-base-mlx-4bit/`.                                                                                                                                                               |
+| `Resources/org.zhiyin.engine.app.plist` | The login agent, which postinstall copies to `/Library/LaunchAgents/`.                                                                                                                                                                                  |
+| `Resources/org.zhiyin.register.plist`   | The one-shot job postinstall loads to add 知音 to the input sources.                                                                                                                                                                                    |
 
 The user's own files stay in `~/Library/Application Support/Zhiyin/`:
 `model.json` (learned counts), `config.json` (settings), `server.log`, the
@@ -155,10 +155,11 @@ Z="/Library/Input Methods/Zhiyin.app/Contents/Resources"
 "/Library/Input Methods/Zhiyin.app/Contents/Resources/uninstall.sh" [--purge]
 ```
 
-(also `release/uninstall.sh`). It keeps `~/Library/Application Support/Zhiyin`
-unless `--purge`, which also deletes a typing log kept at a path of its own
-(`settings.py log PATH`) with its monthly files. A sync folder is never
-touched: with sync on, the learned counts stay there.
+(also `release/uninstall.sh`). It also takes back the Accessibility permission
+of 參考畫面上的字. It keeps `~/Library/Application Support/Zhiyin` unless
+`--purge`, which also deletes the input menu's settings and a typing log kept
+at a path of its own (`settings.py log PATH`) with its monthly files. A sync
+folder is never touched: with sync on, the learned counts stay there.
 
 ## Linux & Windows standalone bundles
 

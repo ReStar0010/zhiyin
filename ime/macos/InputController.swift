@@ -23,7 +23,7 @@ private let punctuation: [String: String] = [
 ]
 private let pageSize = 4  // more is more to read
 private let maxSymbols = 40  // past this, ranking a word takes most of a second
-private let contextChars = 200  // text before the cursor sent; CLIENT_CONTEXT_CHARS in zhiyin/engine.py
+private let contextChars = 200  // text before the cursor sent; CLIENT_CONTEXT_CHARS in zhiyin/engine/tuning.py
 private let shiftDigits = Array("!@#$%^&*(".prefix(pageSize)).map(String.init)
 
 /// The user's choices, from the input menu (both off by default).
@@ -50,8 +50,9 @@ private enum Key {
 /// (first symbol per character, or more), Enter commits the highlighted
 /// candidate, Shift+1..4 commits the Nth of the page, Tab/↓ and Shift-Tab/↑
 /// move the highlight, →/← turn the page, Esc cancels, Backspace deletes a
-/// symbol, Shift+Backspace deletes them all. A word given up (Esc, or every
-/// symbol deleted) is logged as abandoned, never learned.
+/// symbol, Shift+Backspace deletes them all. Option+←/→ move the cursor inside
+/// the Zhuyin, where symbols are then added and deleted. A word given up (Esc,
+/// or every symbol deleted) is logged as abandoned, never learned.
 ///
 /// English: Shift+letter starts an English word (Rust, DMA, Qwen3) that
 /// letters and digits extend until a space, punctuation or Enter (or, with
@@ -64,6 +65,7 @@ final class ZhiyinInputController: IMKInputController {
     private static let panel = CandidatePanel()
 
     private var symbols: [String] = []
+    private var cursor = 0  // where in `symbols` keys add and delete: before symbols[cursor]
     private var keys: [String] = []
     private var context: String?  // text before the cursor when composing began
     private var contextAfter: String?  // and the first few characters after it
@@ -118,6 +120,8 @@ final class ZhiyinInputController: IMKInputController {
             menu.addItem(item)
         }
         menu.addItem(.separator())
+        addScreenItems(to: menu)
+        menu.addItem(.separator())
         let autoUpdateItem = NSMenuItem(
             title: "每日自動檢查更新",
             action: #selector(toggleAutoCheckUpdates(_:)),
@@ -138,6 +142,37 @@ final class ZhiyinInputController: IMKInputController {
         )
         menu.addItem(updateItem)
         return menu
+    }
+
+    /// Reading the text above the field (ScreenReader): on or off, whether for
+    /// this app, and what was read last.
+    private func addScreenItems(to menu: NSMenu) {
+        let missing = ScreenReader.enabled && !ScreenReader.permitted
+        let item = NSMenuItem(
+            title: missing ? "參考畫面上的字（還缺「輔助使用」權限）" : "參考畫面上的字",
+            action: #selector(toggleReadScreen(_:)), keyEquivalent: "")
+        item.state = missing ? .mixed : ScreenReader.enabled ? .on : .off
+        menu.addItem(item)
+        guard ScreenReader.enabled else { return }
+        if let bundleID = client()?.bundleIdentifier(), ScreenReader.canChoose(bundleID) {
+            let name = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .first?.localizedName ?? bundleID
+            let exclude = NSMenuItem(
+                title: "不要讀「\(name)」", action: #selector(toggleReadScreenHere(_:)), keyEquivalent: "")
+            exclude.state = ScreenReader.excludes(bundleID) ? .on : .off
+            menu.addItem(exclude)
+        }
+        if let last = ScreenReader.lastResult {
+            menu.addItem(NSMenuItem(title: "上次讀到　\(last)", action: nil, keyEquivalent: ""))
+        }
+    }
+
+    @objc private func toggleReadScreen(_ sender: Any?) {
+        ScreenReader.toggle()
+    }
+
+    @objc private func toggleReadScreenHere(_ sender: Any?) {
+        if let bundleID = client()?.bundleIdentifier() { ScreenReader.toggleExcluded(bundleID) }
     }
 
     @objc private func toggleAutoCheckUpdates(_ sender: Any?) {
@@ -291,6 +326,19 @@ final class ZhiyinInputController: IMKInputController {
         let chars = event.characters ?? ""
         var appBehind = false  // we inserted text during this key: the app may not show it yet
 
+        // Option+←/→ move the cursor inside the Zhuyin; at either end they do
+        // nothing (the app never gets them while composing).
+        if composing, flags.contains(.option), flags.isDisjoint(with: [.command, .control, .shift, .capsLock]),
+           event.keyCode == Key.left || event.keyCode == Key.right {
+            let step = event.keyCode == Key.left ? -1 : 1
+            if (0...symbols.count).contains(cursor + step) {
+                cursor += step
+                keys.append(step < 0 ? "⌥←" : "⌥→")
+                markSymbols(client)
+            }
+            return true
+        }
+
         // Shortcuts pass through; finish any word first.
         if flags.contains(.command) || flags.contains(.control) || flags.contains(.option) {
             finishAll(client)
@@ -357,7 +405,12 @@ final class ZhiyinInputController: IMKInputController {
                 abandon("clear", client: client)
                 return true
             case Key.delete:
-                symbols.removeLast()
+                guard cursor > 0 else {  // nothing before the cursor
+                    NSSound.beep()
+                    return true
+                }
+                cursor -= 1
+                symbols.remove(at: cursor)
                 keys.append("⌫")
                 if composing { refresh(client) } else { abandon("backspace", client: client) }
                 return true
@@ -416,11 +469,13 @@ final class ZhiyinInputController: IMKInputController {
                 if appBehind { forgetContext() } else { readContext(client) }
                 keys = []
             }
-            if symbols.count >= maxSymbols {
+            // A tone ends a syllable: there is none before the first symbol.
+            if symbols.count >= maxSymbols || (cursor == 0 && tones.contains(symbol)) {
                 NSSound.beep()
                 return true
             }
-            symbols.append(symbol)
+            symbols.insert(symbol, at: cursor)
+            cursor += 1
             keys.append(chars)
             if typed.count > peak.count {
                 peak = typed
@@ -501,14 +556,19 @@ final class ZhiyinInputController: IMKInputController {
 
     // MARK: - Composition
 
-    private func refresh(_ client: IMKTextInput) {
-        let text = typed
+    /// Shows the Zhuyin in the app, with the caret at `cursor`.
+    private func markSymbols(_ client: IMKTextInput) {
         let marked = NSAttributedString(
-            string: text,
+            string: typed,
             attributes: [.underlineStyle: NSUnderlineStyle.single.rawValue])
         client.setMarkedText(
-            marked, selectionRange: NSRange(location: text.utf16.count, length: 0),
+            marked, selectionRange: NSRange(location: symbols[..<cursor].joined().utf16.count, length: 0),
             replacementRange: NSRange(location: NSNotFound, length: 0))
+    }
+
+    private func refresh(_ client: IMKTextInput) {
+        let text = typed
+        markSymbols(client)
         let mine = EngineClient.shared.nextGeneration()
         serial = mine
         showPanel(client)
@@ -612,6 +672,7 @@ final class ZhiyinInputController: IMKInputController {
         english = nil
         englishCase = 0
         symbols = []
+        cursor = 0
         keys = []
         peak = ""
         peakShown = []
@@ -653,13 +714,25 @@ final class ZhiyinInputController: IMKInputController {
             footer: footer, caret: caret)
     }
 
-    /// Reads what surrounds the cursor as a word starts (see contextFields).
+    /// Reads what surrounds the cursor as a word starts (see contextFields);
+    /// in an empty field, a message starts (see ScreenReader).
     private func readContext(_ client: IMKTextInput) {
         let range = client.selectedRange()
         context = textBeforeCursor(client)
         contextAfter = textAfterCursor(client)
         contextCut = range.location == NSNotFound ? nil : range.location > contextChars
         contextDeleted = deletedSinceInsert
+        if let context, isBlank(context), isBlank(contextAfter ?? "") {
+            ScreenReader.messageStarts(in: client.bundleIdentifier())
+        }
+    }
+
+    /// Whether an app would call this an empty field: editors in web pages
+    /// may keep a line break or invisible characters in it.
+    private func isBlank(_ text: String) -> Bool {
+        text.unicodeScalars.allSatisfy {
+            $0.properties.isWhitespace || "\u{FEFF}\u{200B}\u{200C}\u{200D}\u{2060}".unicodeScalars.contains($0)
+        }
     }
 
     /// For a word started right after we inserted text, which the app may

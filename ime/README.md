@@ -96,26 +96,27 @@ it in `data/corpora/ptt/`); `server.log` records each step's time.
 
 ## Keys
 
-| Key                      | Composing                                                                                                                                          | Not composing                                                                                               |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Dachen Zhuyin keys       | add a symbol                                                                                                                                       | start a word                                                                                                |
-| Enter                    | commit the highlighted candidate                                                                                                                   | passes through                                                                                              |
-| Shift+1..4 (`!@#$`)      | commit the Nth of the page                                                                                                                         | passes through                                                                                              |
-| Tab / ↓, Shift-Tab / ↑   | move the highlight                                                                                                                                 | passes through                                                                                              |
-| → / ←, PageDown / PageUp | turn the page                                                                                                                                      | passes through                                                                                              |
-| Esc                      | cancel                                                                                                                                             | passes through                                                                                              |
-| Backspace                | delete a symbol                                                                                                                                    | passes through                                                                                              |
-| Shift+Backspace          | delete every symbol                                                                                                                                | passes through                                                                                              |
-| `<` `>` `?` `:` `"` `!`  | commit, then ，。？：、 (`!` is Shift+1)                                                                                                           | ，。？：、！                                                                                                |
-| `[` `]` `{` `}`          | commit, then 「」『』                                                                                                                              | 「」『』                                                                                                    |
-| `\`                      | commit, then 、                                                                                                                                    | 、                                                                                                          |
-| Shift+letter             | commit, then start an English word                                                                                                                 | start an English word (Rust, DMA, Qwen3); letters and digits stay English until space, punctuation or Enter |
-| Tab in an English word   | as typed → lowercase → uppercase (Shift-Tab: back); Enter, space or punctuation commits that form. Tab no longer reaches the app here: Enter first |                                                                                                             |
+| Key                      | Composing                                                                                                                                                         | Not composing                                                                                               |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Dachen Zhuyin keys       | add a symbol                                                                                                                                                      | start a word                                                                                                |
+| Enter                    | commit the highlighted candidate                                                                                                                                  | passes through                                                                                              |
+| Shift+1..4 (`!@#$`)      | commit the Nth of the page                                                                                                                                        | passes through                                                                                              |
+| Tab / ↓, Shift-Tab / ↑   | move the highlight                                                                                                                                                | passes through                                                                                              |
+| → / ←, PageDown / PageUp | turn the page                                                                                                                                                     | passes through                                                                                              |
+| Esc                      | cancel                                                                                                                                                            | passes through                                                                                              |
+| Option+← / Option+→      | move the cursor inside the Zhuyin by a symbol, to add or delete there                                                                                             | passes through                                                                                              |
+| Backspace                | delete the symbol before the cursor                                                                                                                               | passes through                                                                                              |
+| Shift+Backspace          | delete every symbol                                                                                                                                               | passes through                                                                                              |
+| `<` `>` `?` `:` `"` `!`  | commit, then ，。？：、 (`!` is Shift+1)                                                                                                                          | ，。？：、！                                                                                                |
+| `[` `]` `{` `}`          | commit, then 「」『』                                                                                                                                             | 「」『』                                                                                                    |
+| `\`                      | commit, then 、                                                                                                                                                   | 、                                                                                                          |
+| Shift+letter             | commit, then start an English word                                                                                                                                | start an English word (Rust, DMA, Qwen3); letters and digits stay English until space, punctuation or Enter |
+| Tab in an English word   | as typed → lowercase → uppercase (Shift-Tab: back); Enter, space or punctuation commits that form. Tab no longer reaches the app here: Enter first                |                                                                                                             |
 | Caps Lock                | with macOS "Use the Caps Lock key to switch to and from ABC" on, a tap switches between 知音 and ABC (committing first); while Caps Lock is on, keys pass through |                                                                                                             |
 
 ## Settings
 
-In the input menu (the menu bar's input source icon), both off by default:
+In the input menu (the menu bar's input source icon), all off by default:
 
 - **英文直到按 Enter 才結束** — an English word started with Shift goes on
   through spaces and punctuation until Enter, so a whole English phrase can
@@ -124,6 +125,18 @@ In the input menu (the menu bar's input source icon), both off by default:
 - **單按 Shift 切換中英** — pressing and releasing Shift alone switches
   between Zhuyin and English (keys go straight to the app, as under Caps
   Lock); 中 or 英 shows by the cursor for a moment.
+- **參考畫面上的字** — as a message is started in an empty text field, the
+  text above the field in the same window (in a chat, the last messages) is
+  read through Accessibility, and its words rank higher: answers repeat them.
+  Turning it on asks for the Accessibility permission; the item says so while
+  that is missing. Password fields and the password managers that
+  `ScreenReader.neverRead` lists are never read; **不要讀「…」** excludes the app
+  being typed in, and the line below shows how many characters were read last.
+  Its words are kept in memory only (`ime/macos/ScreenReader.swift`,
+  `zhiyin/engine/on_screen.py`). macOS ties the permission to the signature: an
+  ad-hoc signed build (`ime/macos/build.sh`) needs it again after every build.
+  Remove 知音 from the list in System Settings first, then turn the item off
+  and on.
 
 ## English terms
 
@@ -218,7 +231,7 @@ It stops the ranking daemon while saving.
 
 The engine runs either from this checkout or from the installed app
 (`release/build_app.sh` copies `zhiyin/` and `ime/` into
-`Zhiyin.app/Contents/Resources/engine/`), and `zhiyin/engine.py` decides where
+`Zhiyin.app/Contents/Resources/engine/`), and `zhiyin/engine/paths.py` decides where
 its files are:
 
 |                                            | Checkout                                | Installed app (`engine.BUNDLED`)                     |
@@ -230,7 +243,7 @@ its files are:
 
 A run is bundled when `ZHIYIN_BUNDLED=1` is set (the app and its login agent
 set it) or when the file `BUNDLED`, which `build_app.sh` writes, is beside
-the `zhiyin/` folder holding `engine.py` (`Resources/engine/BUNDLED`).
+the `zhiyin/` folder (`Resources/engine/BUNDLED`).
 `ZHIYIN_DATA=DIR` points the read-only data at another folder in either kind
 of run, without moving the personal files. With sync on, both use the same
 file in the shared folder.
