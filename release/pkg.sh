@@ -46,8 +46,13 @@ cat > "$WORK/component.plist" <<XML
 		<false/>
 		<key>BundleHasStrictIdentifier</key>
 		<true/>
+		<!-- Empty: write the new files into the installed app. With "upgrade"
+		     the installer moves the old app away before it puts the new one
+		     there; macOS looks for input methods in that gap and removes 知音
+		     from the user's input sources. Files the new version lacks are
+		     still deleted (the installer compares with the last receipt). -->
 		<key>BundleOverwriteAction</key>
-		<string>upgrade</string>
+		<string></string>
 	</dict>
 </array>
 </plist>
@@ -64,8 +69,8 @@ cat > "$WORK/resources/conclusion.html" <<'HTML'
 <html lang="zh-Hant"><head><meta charset="utf-8"></head>
 <body style="font-family: -apple-system, sans-serif">
 <h2>知音已安裝</h2>
-<p><b>第一次安裝</b>：若輸入法選單裡還沒看到「知音」，請到「系統設定」→「鍵盤」→「輸入方式」→「編輯…」→「＋」→「繁體中文」加入「知音」（通常不需要登出；若清單裡仍找不到，再登出並重新登入一次）。</p>
-<p><b>更新版本後</b>：不需要登出。安裝前就開著的 App 可能打不出字，在那個 App 裡先切到別的輸入法再切回「知音」，仍不行就結束（⌘Q）再重新打開那個 App。</p>
+<p><b>第一次安裝</b>：約十秒後 macOS 可能會打開「系統設定」，請你確認加入「知音」。若沒有打開，請到「系統設定」→「鍵盤」→「輸入方式」→「編輯…」→「＋」→「繁體中文」加入「知音」（通常不需要登出；若清單裡仍找不到，再登出並重新登入一次）。</p>
+<p><b>更新版本後</b>：不需要登出，也不需要重新加入「知音」。安裝前就開著的 App 可能打不出字，在那個 App 裡先切到別的輸入法再切回「知音」，仍不行就結束（⌘Q）再重新打開那個 App。</p>
 <p>第一次打字時，語言模型需要幾秒鐘載入，這段時間只依詞頻排序。輸入與排序全部在本機執行，平常不連網路（僅在手動點擊「檢查更新」或自行開啟「每日自動檢查更新」時會向 GitHub 查詢版本號）。</p>
 <p>移除：在終端機執行 <code>"/Library/Input Methods/Zhiyin.app/Contents/Resources/uninstall.sh"</code>。</p>
 </body></html>

@@ -5,14 +5,14 @@
 # 1. Installs the login agent /Library/LaunchAgents/org.zhiyin.engine.app.plist
 #    (from the app's Resources), which starts the ranking daemon at every
 #    user's login, and starts it now for the user at the console.
-# 2. As that user (in their login session, where the input sources live),
-#    runs `Zhiyin --register`: registers the input method and enables it.
-#    The installer later swaps the app in, which drops the input source
-#    again, so this also starts a one-shot job that enables it once more
-#    after the install (org.zhiyin.register).
-# 3. Clears the KeyboardSettings extension's IntlDataCache so 知音 appears
+# 2. Clears the KeyboardSettings extension's IntlDataCache so 知音 appears
 #    under System Settings -> Keyboard -> Input Sources -> '+' without a
 #    logout/login (logging out remains a fallback on the installer's last page).
+# 3. Starts a one-shot job in that user's login session, where the input
+#    sources live (org.zhiyin.register). Once the install is over it adds
+#    知音 to the input sources, unless it is already there, and starts the
+#    input method. Step 2 comes first because it quits System Settings, which
+#    macOS 26 opens to ask the user about a new input source.
 set -u
 APP="/Library/Input Methods/Zhiyin.app"
 LABEL=org.zhiyin.engine.app
@@ -49,24 +49,6 @@ fi
 # but macOS may have started it again meanwhile): stop it, and macOS starts
 # the new one when it is next needed.
 pkill -x Zhiyin 2>/dev/null
-launchctl asuser "$USER_ID" sudo -H -u "$USER_NAME" "$APP/Contents/MacOS/Zhiyin" --register
-if [ $? = 0 ]; then
-  log "registered and enabled 知音 for $USER_NAME"
-else
-  log "could not register 知音 for $USER_NAME yet"
-fi
-# The installer swaps the app in and registers it with Launch Services only
-# after this script, which drops the input source just enabled. A one-shot
-# job in the user's session (org.zhiyin.register) waits for that, then
-# registers and enables 知音 again (Zhiyin --register-later).
-REGISTER="$APP/Contents/Resources/org.zhiyin.register.plist"
-launchctl bootout "gui/$USER_ID/org.zhiyin.register" 2>/dev/null
-if launchctl bootstrap "gui/$USER_ID" "$REGISTER" 2>/dev/null \
-   || { sleep 1; launchctl bootstrap "gui/$USER_ID" "$REGISTER" 2>/dev/null; }; then
-  log "scheduled enabling 知音 again for $USER_NAME once the install has finished"
-else
-  log "could not schedule enabling 知音 again: if it is not in the input menu, log out and back in"
-fi
 
 # Refresh macOS's KeyboardSettings input-source cache so 知音 shows up under
 # System Settings -> Keyboard -> Input Sources -> '+' without a logout/login.
@@ -89,5 +71,16 @@ if [ -n "$USER_CACHE" ] && [ -d "$EXT_CACHE" ]; then
   pkill -u "$USER_ID" -x TextInputSwitcher 2>/dev/null || true
   pkill -u "$USER_ID" -x CursorUIViewService 2>/dev/null || true
   log "cleared KeyboardSettings IntlDataCache for $USER_NAME"
+fi
+
+# The job waits for the installer to finish, then registers and enables 知音
+# if the user does not have it yet (Zhiyin --register-later).
+REGISTER="$APP/Contents/Resources/org.zhiyin.register.plist"
+launchctl bootout "gui/$USER_ID/org.zhiyin.register" 2>/dev/null
+if launchctl bootstrap "gui/$USER_ID" "$REGISTER" 2>/dev/null \
+   || { sleep 1; launchctl bootstrap "gui/$USER_ID" "$REGISTER" 2>/dev/null; }; then
+  log "scheduled setting up 知音 for $USER_NAME once the install has finished"
+else
+  log "could not schedule setting up 知音: if it is not in the input menu, add it in System Settings"
 fi
 exit 0

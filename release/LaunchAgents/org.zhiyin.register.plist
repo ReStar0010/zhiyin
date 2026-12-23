@@ -5,9 +5,9 @@
   Zhiyin.app/Contents/Resources/, and the package's postinstall loads it
   from there into the console user's login session. It runs the app's
   register-later mode (ime/macos/Setup.swift) once, which waits until the
-  installer has finished swapping the app in (that drops the input source)
-  and then registers and enables 知音 again and starts the input method. It is gone at logout; the next
-  install unloads it before loading it again.
+  installer has finished, adds 知音 to the input sources unless it is already
+  there, and starts the input method. It is gone at logout; the next install
+  unloads it before loading it again.
 -->
 <plist version="1.0">
 <dict>

@@ -7,10 +7,11 @@ import Foundation
 /// is installed and removed by the package's scripts.
 enum Setup {
     /// The input sources of this bundle (the input method, and its modes if
-    /// it had any), including ones not enabled yet.
-    private static func inputSources(_ bundleID: String) -> [TISInputSource] {
+    /// it had any): those the user has enabled, or with `all` every
+    /// registered one.
+    private static func inputSources(_ bundleID: String, all: Bool) -> [TISInputSource] {
         let filter = [kTISPropertyBundleID as String: bundleID] as CFDictionary
-        guard let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue()
+        guard let list = TISCreateInputSourceList(filter, all)?.takeRetainedValue()
             as? [TISInputSource] else { return [] }
         return list
     }
@@ -20,23 +21,30 @@ enum Setup {
         return Unmanaged<AnyObject>.fromOpaque(raw).takeUnretainedValue()
     }
 
-    /// `Zhiyin --register`, run by the installer's postinstall as the user
-    /// at the console: registers this bundle with the Text Input Sources
-    /// system and enables its input sources, so 知音 is in the input menu
-    /// without a visit to System Settings. A bundle macOS has not seen
-    /// before (a first install) may still be listed only after the user
-    /// logs out and in. Returns 0 when registering and enabling answered
-    /// noErr, 1 otherwise.
+    /// `Zhiyin --register`: adds 知音 to the user's input sources. If it is
+    /// there already (every update), this does nothing: registering or
+    /// enabling it again gains nothing, and on macOS 26 enabling opens System
+    /// Settings, where the user has to confirm. For the same reason a noErr
+    /// from TISEnableInputSource means only that macOS was asked. A bundle
+    /// macOS has not seen before (a first install) may be listed only after
+    /// the user logs out and in. Returns 0 when 知音 was there or both calls
+    /// answered noErr, 1 otherwise.
     static func register() -> Int32 {
         let bundle = Bundle.main
         guard let bundleID = bundle.bundleIdentifier else {
             print("no bundle identifier")
             return 1
         }
+        // The list, not kTISPropertyInputSourceIsEnabled, which can stay true
+        // for an input source macOS has dropped.
+        if !inputSources(bundleID, all: false).isEmpty {
+            print("\(bundleID) is already among the input sources")
+            return 0
+        }
         let status = TISRegisterInputSource(bundle.bundleURL as CFURL)
         print("TISRegisterInputSource(\(bundle.bundlePath)): \(status)")
         if status != noErr { return 1 }
-        let sources = inputSources(bundleID)
+        let sources = inputSources(bundleID, all: true)
         if sources.isEmpty {
             print("no input source of \(bundleID) is registered yet: log out and back in")
             return 1
@@ -45,9 +53,8 @@ enum Setup {
         for source in sources {
             let id = property(source, kTISPropertyInputSourceID) as? String ?? "?"
             let capable = property(source, kTISPropertyInputSourceIsEnableCapable) as? Bool ?? false
-            let enabled = property(source, kTISPropertyInputSourceIsEnabled) as? Bool ?? false
-            if enabled || !capable {
-                print("\(id): \(enabled ? "already enabled" : "cannot be enabled on its own")")
+            if !capable {
+                print("\(id): cannot be enabled on its own")
                 continue
             }
             let result = TISEnableInputSource(source)
@@ -58,21 +65,15 @@ enum Setup {
     }
 
     /// `Zhiyin --register-later`: the one-shot launchd job postinstall
-    /// starts in the user's login session (org.zhiyin.register). The
-    /// installer swaps the app in and registers it with Launch Services only
-    /// after postinstall has run, and that drops the input sources a
-    /// --register made moments before. So this waits for the installer to
-    /// finish, then runs `Zhiyin --register` twice, a few seconds apart,
-    /// each in a new process: TIS caches the input sources per process, so a
-    /// second pass in this one would still see its own first enable and skip
-    /// it. Last, it starts the input method, which macOS does not always
-    /// start again by itself after an upgrade stopped it.
+    /// starts in the user's login session (org.zhiyin.register). It waits
+    /// for the installer to finish, which registers the app with Launch
+    /// Services only after postinstall, and then does what --register does,
+    /// once: a second TISEnableInputSource would ask the user again. Last,
+    /// it starts the input method, which macOS does not always start again
+    /// by itself after an update stopped it.
     static func registerLater() -> Int32 {
-        var status: Int32 = 0
-        for wait in [10.0, 5.0] {
-            Thread.sleep(forTimeInterval: wait)
-            status = max(status, run(Bundle.main.executablePath ?? "", ["--register"]))
-        }
+        Thread.sleep(forTimeInterval: 10)
+        let status = register()
         _ = run("/usr/bin/open", ["-g", Bundle.main.bundlePath])
         return status
     }
@@ -97,7 +98,7 @@ enum Setup {
     /// disables the input sources.
     static func unregister() -> Int32 {
         if let bundleID = Bundle.main.bundleIdentifier {
-            for source in inputSources(bundleID) {
+            for source in inputSources(bundleID, all: true) {
                 let id = property(source, kTISPropertyInputSourceID) as? String ?? "?"
                 print("TISDisableInputSource(\(id)): \(TISDisableInputSource(source))")
             }

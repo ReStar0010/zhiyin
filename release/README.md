@@ -73,27 +73,32 @@ n-gram loaded.
   user at the console it also retires a development setup from this
   repository: the launchd agents `org.zhiyin.engine` and
   `org.bestjuein.engine` (stopped, plists removed), development daemons, and
-  the copies `~/Library/Input Methods/Zhiyin.app` and `Shouma.app`. It then
-  removes the previous release app, so no old file survives an upgrade.
+  the copies `~/Library/Input Methods/Zhiyin.app` and `Shouma.app`.
   Everything it does is logged to `/var/log/install.log`.
+- The installer writes the new app into the old one (`BundleOverwriteAction`
+  is empty in `pkg.sh`) and deletes the files the new version lacks. With
+  `upgrade`, which 0.1.11 and earlier used, it moved the old app away first;
+  macOS scanned the input methods in that gap (under a second) and removed
+  知音 from the user's input sources at every update.
 - `postinstall` installs the login agent
   `/Library/LaunchAgents/org.zhiyin.engine.app.plist` (from the app's
   Resources), which starts the ranking daemon at every user's login, and
   loads it for the console user. macOS shows a notification that 知音 added
   a background item. (The app registering its own agent with SMAppService
-  answered "not found" for an app in `/Library/Input Methods`.) It then runs
-  `Zhiyin --register` as that user, which registers and enables the input
-  source. The installer then swaps the app in and registers it with Launch
-  Services, after postinstall, and that drops the input source again; so
-  postinstall also loads a one-shot job in the user's session,
-  `org.zhiyin.register` (`Contents/Resources/org.zhiyin.register.plist`),
-  whose `Zhiyin --register-later` waits 10 s, runs `Zhiyin --register` in a
-  new process (TIS caches input sources per process), does so again 5 s
-  later, and then starts the input method, which macOS does not always
-  restart by itself after an upgrade. On a first install macOS may still list 知音 only after the
-  user logs out and back in; the installer's last page says so. After an upgrade, an app that was already open may still talk to the
-  stopped input method and take no input until 知音 is selected again in it
-  (or the app is restarted); the last page says that too.
+  answered "not found" for an app in `/Library/Input Methods`.) It clears
+  System Settings' cache of input sources, and last it loads a one-shot job
+  in the user's session, `org.zhiyin.register`
+  (`Contents/Resources/org.zhiyin.register.plist`). Its
+  `Zhiyin --register-later` waits 10 s for the installer to finish, registers
+  and enables 知音 unless the user already has it, and starts the input
+  method, which macOS does not always restart by itself after an update.
+- On macOS 26 enabling an input source only asks: System Settings opens and
+  the user confirms. So the job asks once, and nothing quits System Settings
+  after it. On a first install macOS may still list 知音 only after the user
+  logs out and back in; the installer's last page says both.
+- After an update, an app that was already open may still talk to the stopped
+  input method and take no input until 知音 is selected again in it (or the
+  app is restarted); the last page says that too.
 
 On a Mac that also runs this repository: the installed app keeps its counts
 in `~/Library/Application Support/Zhiyin/model.json`, not in the checkout's
