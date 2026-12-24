@@ -124,6 +124,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--model", default=eg.LM_ID)
     ap.add_argument("--out", default=eg.MLX_MODEL, help=f"default: {eg.MLX_MODEL}")
+    ap.add_argument("--bits", type=int, default=None, help="quantization bits (default: engine.tuning.QUANTIZE_BITS)")
     ap.add_argument("--device", choices=["cpu", "gpu"], default="cpu")
     ap.add_argument("--verify", action="store_true", help="only compare --out with quantizing at load time")
     ap.add_argument("--force", action="store_true", help="replace --out if it exists")
@@ -131,7 +132,7 @@ def main():
     import mlx.core as mx
 
     mx.set_default_device(mx.cpu if args.device == "cpu" else mx.gpu)
-    bits = eg.tuning.QUANTIZE_BITS
+    bits = args.bits if args.bits is not None else eg.tuning.QUANTIZE_BITS
     if os.path.isdir(args.model):
         src = os.path.abspath(args.model)
         print(f"using local model directory: {src}")

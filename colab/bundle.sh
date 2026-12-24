@@ -72,8 +72,10 @@ echo "== data"
 D="$REPO/data"
 mkdir -p "$ROOT/data/mcbopomofo" "$ROOT/data/ud_gsd" "$ROOT/data/corpora/ptt"
 cp "$D/mcbopomofo/"{BPMFBase.txt,BPMFMappings.txt,phrase.occ} "$ROOT/data/mcbopomofo/"
-cp "$D/ud_gsd/"{LICENSE.txt,zh_gsd-ud-dev.conllu,zh_gsd-ud-test.conllu} "$ROOT/data/ud_gsd/"
-cp "$D/corpora/ptt/"{README.md,lexicon.txt,counts.occ,char3.pkl} "$ROOT/data/corpora/ptt/"
+cp "$D/ud_gsd/"{zh_gsd-ud-dev.conllu,zh_gsd-ud-test.conllu} "$ROOT/data/ud_gsd/"
+[ -f "$D/ud_gsd/LICENSE.txt" ] && cp "$D/ud_gsd/LICENSE.txt" "$ROOT/data/ud_gsd/" || true
+cp "$D/corpora/ptt/"{lexicon.txt,counts.occ,char3.pkl} "$ROOT/data/corpora/ptt/"
+[ -f "$D/corpora/ptt/README.md" ] && cp "$D/corpora/ptt/README.md" "$ROOT/data/corpora/ptt/" || true
 "$PY" "$REPO/colab/slim_ptt.py" "$D/corpora/ptt" "$ROOT/data/corpora/ptt"
 if [ -n "$GGUF" ]; then
   mkdir -p "$ROOT/data/models"

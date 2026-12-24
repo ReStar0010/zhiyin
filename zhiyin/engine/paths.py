@@ -34,12 +34,12 @@ LEXICON = os.path.join(DATA, "mcbopomofo")
 # n-gram of the same text (its chartable).
 MODERN = os.path.join(DATA, "corpora", "ptt")
 NGRAM = os.path.join(MODERN, char_ngram.TABLE_NAME)
-GGUF_MODEL = os.path.join(DATA, "models", "qwen3-0.6b-base-q4_k_m.gguf")
-LM_ID = "Qwen/Qwen3-0.6B-Base"
+GGUF_MODEL = os.path.join(DATA, "models", "zhiyin-0.1b-q8_0.gguf")
+LM_ID = "mtmatt/zhiyin-0.1b"
 # The same LM saved already quantized to tuning.QUANTIZE_BITS for MLX by
 # tools/quantize_mlx.py (weights identical to quantizing at load time); the
 # release ships it, so the installed app never reaches the network.
-MLX_MODEL = os.path.join(DATA, "models", "qwen3-0.6b-base-mlx-4bit")
+MLX_MODEL = os.path.join(DATA, "models", "zhiyin-0.1b-mlx-8bit")
 SUPPORT = platforms.SUPPORT
 # Where SUPPORT was before the input method was renamed 知音 (config.adopt_old_support).
 OLD_SUPPORT = platforms.OLD_SUPPORT

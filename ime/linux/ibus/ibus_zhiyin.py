@@ -56,7 +56,7 @@ PUNCTUATION = {
 }
 PAGE_SIZE = 4  # more is more to read
 SHIFT_DIGITS = "!@#$"[:PAGE_SIZE]
-MAX_SYMBOLS = 40  # past this, ranking a word takes most of a second
+MAX_SYMBOLS = 120  # up to ~38 toned characters in one composition
 CONTEXT_CHARS = 200  # text before the cursor sent; CLIENT_CONTEXT_CHARS in zhiyin/engine/tuning.py
 SETTINGS = os.path.join(platforms.SUPPORT, "settings.json")
 RANK_TIMEOUT = 0.8  # seconds a key waits for its ranking (a CPU-only LM may take half that)

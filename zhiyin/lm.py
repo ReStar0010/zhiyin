@@ -99,6 +99,7 @@ class Tokenizer:
         if isinstance(eos, dict):  # saved with its flags
             eos = eos["content"]
         self.eos_token_id = None if eos is None else self._tok.token_to_id(eos)
+        self.commit_token_id = self._tok.token_to_id("<|commit|>")
 
     def encode(self, text, add_special_tokens=True):
         return self._tok.encode(text, add_special_tokens=add_special_tokens).ids
@@ -170,6 +171,7 @@ class ContextLM:
         self.mx = mx
         self.np = np
         self.model, self.tokenizer = load_mlx_model(model_id, quantize_bits, group_size)
+        self.commit_token_id = getattr(self.tokenizer, "commit_token_id", None)
         self.chunk = chunk
         self.cache = None
         self.last_logprobs = None
@@ -515,7 +517,7 @@ class ContextLM:
         s = self.encode_cand(phrase)
         return all(tuple(s[:d]) in self._prefix_lp for d in range(1, len(s)))
 
-    def partial_score(self, phrase):
+    def partial_score(self, phrase, commit_weight=0.0):
         """(log-prob sum over cached prefixes, is_exact) for `phrase` (0 GPU work).
 
         Every uncached token has log-probability <= 0, so the partial sum is an
@@ -533,20 +535,29 @@ class ContextLM:
                 sc += float(dist[s[d]])
             else:
                 exact = False
+        if commit_weight and self.commit_token_id is not None:
+            dist = pfx.get(tuple(s))
+            if dist is not None:
+                sc += commit_weight * float(dist[self.commit_token_id])
+            else:
+                exact = False
         return sc, exact
 
-    def score_cached(self, phrases):
+    def score_cached(self, phrases, commit_weight=0.0):
         """Exact log P(phrase | context) for phrases whose prefixes are already
         in `_prefix_lp` (pure CPU lookup, zero GPU work)."""
         lp0 = self._last_lp_np
         pfx = self._prefix_lp
         logz = self._space_logz
+        cid = self.commit_token_id if commit_weight else None
         out = []
         for phrase in phrases:
             s = self.encode_cand(phrase)
             sc = float(lp0[s[0]]) - logz
             for d in range(1, len(s)):
                 sc += float(pfx[tuple(s[:d])][s[d]])
+            if cid is not None:
+                sc += commit_weight * float(pfx[tuple(s)][cid])
             out.append(sc)
         return out
 
@@ -574,7 +585,7 @@ class ContextLM:
             depth += 1
         return scores
 
-    def score_tree(self, phrases):
+    def score_tree(self, phrases, commit_weight=0.0):
         """score(), computed over a trie of the phrases' tokens.
 
         Uses a single compiled batch=1 tree-attention pass over all uncached
@@ -583,20 +594,22 @@ class ContextLM:
         """
         if not phrases:
             return []
+        cw = commit_weight if (commit_weight and self.commit_token_id is not None) else 0.0
         if self._tree_fn is None or self._k_buf is None:
             return self._score_tree_fallback(phrases)
         needed = []
         seen = set()
+        extra = 1 if cw else 0
         for phrase in phrases:
             s = self.encode_cand(phrase)
-            for d in range(1, len(s)):
+            for d in range(1, len(s) + extra):
                 p = tuple(s[:d])
                 if p not in seen:
                     seen.add(p)
                     needed.append(p)
         if needed:
             self._eval_prefixes(needed)
-        return self.score_cached(phrases)
+        return self.score_cached(phrases, commit_weight=cw)
 
     def first_token(self, phrases):
         """(log P(first token | context), token count) for each phrase.

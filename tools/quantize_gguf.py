@@ -22,10 +22,10 @@ MODELS = os.path.join(HERE, "data", "models")
 
 
 def main():
-    src = sys.argv[1] if len(sys.argv) > 1 else os.path.join(MODELS, "qwen3-0.6b-base-f16.gguf")
-    dst = sys.argv[2] if len(sys.argv) > 2 else os.path.join(MODELS, "qwen3-0.6b-base-q4_k_m.gguf")
+    src = sys.argv[1] if len(sys.argv) > 1 else os.path.join(MODELS, "zhiyin-0.1b-f16.gguf")
+    dst = sys.argv[2] if len(sys.argv) > 2 else os.path.join(MODELS, "zhiyin-0.1b-q8_0.gguf")
     params = ll.llama_model_quantize_default_params()
-    params.ftype = ll.LLAMA_FTYPE_MOSTLY_Q4_K_M
+    params.ftype = ll.LLAMA_FTYPE_MOSTLY_Q8_0
     params.nthread = os.cpu_count() or 4
     rc = ll.llama_model_quantize(os.fsencode(src), os.fsencode(dst), ctypes.byref(params))
     if rc != 0:

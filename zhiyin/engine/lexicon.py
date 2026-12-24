@@ -98,9 +98,12 @@ class Lexicon:
         # First symbol -> {lead character of its words of 2+: max corpus
         # count}, to pick what to precompute after one key.
         self.leads = collections.defaultdict(dict)
+        self._base_max_chars = 1
         for word, rs in self.readings.items():
             if not is_traditional(word):
                 continue
+            if len(word) > self._base_max_chars:
+                self._base_max_chars = len(word)
             count = self.occ.get(word, 0)
             for r in rs:
                 self._index[first_symbols(r)].append((word, r))
@@ -108,6 +111,12 @@ class Lexicon:
                     leads = self.leads[r[0][0]]
                     if count > leads.get(word[0], -1):
                         leads[word[0]] = count
+
+    def max_word_symbols(self):
+        """An upper bound on the Zhuyin symbols any single indexed word or
+        learned phrase can match (at most 4 symbols per character)."""
+        longest = max((len(w) for w in self._phrases), default=0)
+        return 4 * max(self._base_max_chars, longest)
 
     def _judge_characters(self):
         """How each character is read in words, and which the LM may join."""

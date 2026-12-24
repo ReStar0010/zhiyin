@@ -46,7 +46,7 @@ PYTHON_URL="https://github.com/astral-sh/python-build-standalone/releases/downlo
 PYTHON_SHA256="141b69743c3d14686cce46e5264152f8f906ae31d41b2d8e2987542606ce24c9"
 
 # The LM folder tools/quantize_mlx.py writes (engine.MLX_MODEL).
-MLX_MODEL_NAME=qwen3-0.6b-base-mlx-4bit
+MLX_MODEL_NAME=zhiyin-0.1b-mlx-8bit
 
 die() { echo "build_app.sh: $*" >&2; exit 1; }
 

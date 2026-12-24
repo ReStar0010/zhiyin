@@ -39,7 +39,7 @@ Releases are built on the maintainer's Mac, not in CI.
    .venv/bin/python tools/quantize_mlx.py
    ```
 
-   It writes `data/models/qwen3-0.6b-base-mlx-4bit/` on the CPU and checks
+   It writes `data/models/zhiyin-0.1b-mlx-8bit/` on the CPU and checks
    the saved weights are exactly those the daemon makes when it quantizes at
    load time. `--verify --device gpu` compares them with the GPU's
    quantization, which the daemon has used until now (run it when the GPU is
@@ -134,7 +134,7 @@ setup again.
 | `MacOS/Zhiyin`                          | The input method. `--register-later`, `--unregister`, `--run-daemon` run the installer's, the uninstaller's and the login agent's jobs instead, and `--register` the installer's at once, by hand (`ime/macos/Setup.swift`).                            |
 | `Resources/python/`                     | CPython 3.12 and the runtime packages. Started as `python3 -I -B engine/ime/server.py`, with `ZHIYIN_BUNDLED=1`, `ZHIYIN_DATA=Resources/data` and `HF_HUB_OFFLINE=1`.                                                                                   |
 | `Resources/engine/`                     | The checkout's layout: `zhiyin/engine/`, `zhiyin/lm.py`, `zhiyin/char_ngram.py`, `zhiyin/collision_stats.py`, `zhiyin/platforms.py`, `ime/server.py`, `ime/sync.py`, `ime/settings.py`, and the `BUNDLED` mark beside `zhiyin/` (see `engine.BUNDLED`). |
-| `Resources/data/`                       | McBopomofo, the PTT lexicon, counts and n-gram table, `models/qwen3-0.6b-base-mlx-4bit/`.                                                                                                                                                               |
+| `Resources/data/`                       | McBopomofo, the PTT lexicon, counts and n-gram table, `models/zhiyin-0.1b-mlx-8bit/`.                                                                                                                                                               |
 | `Resources/org.zhiyin.engine.app.plist` | The login agent, which postinstall copies to `/Library/LaunchAgents/`.                                                                                                                                                                                  |
 | `Resources/org.zhiyin.register.plist`   | The one-shot job postinstall loads to add 知音 to the input sources.                                                                                                                                                                                    |
 
@@ -182,7 +182,7 @@ Python setup:
 ### Building Linux & Windows releases on GitHub Actions
 
 1. Pack the public runtime data once from a machine that has `data/` and
-   `data/models/qwen3-0.6b-base-q4_k_m.gguf`:
+   `data/models/zhiyin-0.1b-q8_0.gguf`:
    ```bash
    release/pack_data.sh
    ```

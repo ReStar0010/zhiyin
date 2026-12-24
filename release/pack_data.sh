@@ -28,7 +28,7 @@ FILES=(
   data/corpora/ptt/lexicon.txt
   data/corpora/ptt/counts.occ
   data/corpora/ptt/char3.pkl
-  data/models/qwen3-0.6b-base-q4_k_m.gguf
+  data/models/zhiyin-0.1b-q8_0.gguf
 )
 
 for f in "${FILES[@]}"; do
@@ -42,7 +42,9 @@ for f in "${FILES[@]}"; do
   mkdir -p "$(dirname "$WORK/$f")"
   cp "$ROOT/$f" "$WORK/$f"
 done
-if [ -f "$ROOT/data/models/qwen3-0.6b-base-mlx-4bit/LICENSE" ]; then
+if [ -f "$ROOT/data/models/zhiyin-0.1b-mlx-8bit/LICENSE" ]; then
+  cp "$ROOT/data/models/zhiyin-0.1b-mlx-8bit/LICENSE" "$WORK/data/models/LICENSE"
+elif [ -f "$ROOT/data/models/qwen3-0.6b-base-mlx-4bit/LICENSE" ]; then
   cp "$ROOT/data/models/qwen3-0.6b-base-mlx-4bit/LICENSE" "$WORK/data/models/LICENSE"
 fi
 

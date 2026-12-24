@@ -40,7 +40,7 @@ $ZipPath = Join-Path $Dist "$StageName.zip"
 # CPython 3.12.16 from python-build-standalone (matches release/build_app.sh).
 $PythonUrl = "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.12.16%2B20261208-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
 $PythonSha256 = "82436afd216d3c0b6475bca0a89303805e1f06078403daee00704f702759c7d8"
-$GgufName = "qwen3-0.6b-base-q4_k_m.gguf"
+$GgufName = "zhiyin-0.1b-q8_0.gguf"
 
 $DataFiles = @(
     "mcbopomofo\BPMFBase.txt",
@@ -150,9 +150,11 @@ try {
     }
     New-Item -ItemType Directory -Force -Path (Join-Path $Stage "data\models") | Out-Null
     Copy-Item (Join-Path $Root "data\models\$GgufName") (Join-Path $Stage "data\models\$GgufName")
-    $ModelLicense = Join-Path $Root "data\models\qwen3-0.6b-base-mlx-4bit\LICENSE"
+    $ModelLicense = Join-Path $Root "data\models\zhiyin-0.1b-mlx-8bit\LICENSE"
     if (Test-Path $ModelLicense) {
         Copy-Item $ModelLicense (Join-Path $Stage "data\models\LICENSE")
+    } elseif (Test-Path (Join-Path $Root "data\models\LICENSE")) {
+        Copy-Item (Join-Path $Root "data\models\LICENSE") (Join-Path $Stage "data\models\LICENSE")
     }
     Copy-Item (Join-Path $Root "LICENSE") (Join-Path $Stage "LICENSE")
     Copy-Item (Join-Path $Here "THIRD_PARTY_NOTICES.md") (Join-Path $Stage "THIRD_PARTY_NOTICES.md")

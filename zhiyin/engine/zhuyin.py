@@ -49,6 +49,11 @@ def segmentations(symbols, limit=256):
     沒有, 另外, 圖案 past the first page). Returns [(groups, cost)].
     """
     out = []
+    if symbols and (
+        category(symbols[0]) == 3
+        or any(category(a) == 3 and category(b) == 3 for a, b in zip(symbols, symbols[1:]))
+    ):
+        return out
     spelled_out = has_tone(symbols)
 
     def walk(i, groups, cost):

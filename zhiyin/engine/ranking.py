@@ -69,6 +69,7 @@ class Ranking:
         # Nats added to each word's LM score, and its variant spellings
         # (NgramFusion.adjustments and variant_groups).
         self._adjust, self._variants, self._right = {}, {}, ""
+        self._commit_bonus = {}
         # How well each word explains the keys, 1 for the best: what the
         # user writes often should not win for keys it is rarely typed as.
         self._fit = {}
@@ -126,7 +127,7 @@ class Ranking:
             if not bounds:
                 return None
             logp = self.scores.bounds[word]
-        return logp + self._adjust.get(word, 0.0)
+        return logp + self._adjust.get(word, 0.0) + self._commit_bonus.get(word, 0.0)
 
     def _word_logp(self, word, bounds):
         """_own_logp; for a variant spelling, its group's best instead, less
@@ -172,6 +173,13 @@ class Ranking:
         right = self.engine.after[:max(0, tuning.RIGHT_LM_CHARS)]
         if right and tuning.RIGHT_LM_TOP > 0:
             ranked = self._run_into(right, ranked, by_bounds)
+        elif (
+            not right
+            and tuning.COMMIT_TOP > 0
+            and tuning.COMMIT_WEIGHT > 0
+            and getattr(self.scores.lm, "commit_token_id", None) is not None
+        ):
+            ranked = self._commit_boundary(ranked, by_bounds)
         return ranked
 
     def _score_page(self, ranked, page):
@@ -265,3 +273,26 @@ class Ranking:
             cost, tier, score, frequency = keys[word]
             keys[word] = (cost, tier, score + tuning.RIGHT_LM_WEIGHT * logp, frequency)
         return sorted(head, key=keys.__getitem__, reverse=True) + rest
+
+    def _commit_boundary(self, ranked, by_bounds):
+        """The first COMMIT_TOP ranked again, with COMMIT_WEIGHT *
+        log P(<|commit|> | context + word) folded into each scored candidate's
+        LM log-probability (leaving personal/recent/screen shares untouched)."""
+        head, rest = ranked[:tuning.COMMIT_TOP], ranked[tuning.COMMIT_TOP:]
+        if by_bounds:
+            self.scores.score(self._unscored_spellings(head))
+        spellings = list(dict.fromkeys(
+            v for w in head if w in self._scored_set
+            for v in (self._variants[w][0] if w in self._variants else (w,))
+            if v in self.scores.exact
+        ))
+        if not spellings:
+            return ranked
+        cw = tuning.COMMIT_WEIGHT
+        for v, lp in zip(spellings, self.scores.commit_logps(spellings)):
+            self._commit_bonus[v] = cw * lp
+        try:
+            keys = {w: self.key(w, bounds=False) for w in head}
+            return sorted(head, key=keys.__getitem__, reverse=True) + rest
+        finally:
+            self._commit_bonus.clear()

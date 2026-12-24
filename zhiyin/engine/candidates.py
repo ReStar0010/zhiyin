@@ -105,6 +105,8 @@ class CandidateSearch:
         down: typed in the wrong order (ㄧㄐ for ㄐㄧ, ㄇ˙ㄣ for ㄇㄣ˙, ㄇㄨ for
         ㄨㄇ)."""
         symbols = self.symbols
+        if len(symbols) > self.lexicon.max_word_symbols():
+            return
         for i in range(len(symbols) - 1):
             if symbols[i] == symbols[i + 1]:
                 continue

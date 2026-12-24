@@ -27,7 +27,7 @@ PHRASE_READINGS = 16  # readings indexed per learned phrase (its pieces' combine
 
 # ------------------------------------------------------------ the LM
 
-QUANTIZE_BITS = 4  # default MLX weight quantization for ContextLM (None = full precision)
+QUANTIZE_BITS = 8  # default MLX weight quantization for ContextLM (None = full precision)
 # Freed GPU buffers MLX keeps for reuse, at most. Typing 426 keys of GSD text
 # (M4 Pro), 64 took as long per key as 512 (median 14.5 ms, p95 58 ms) with the
 # same first nine candidates on every key, and 380 MB less memory; 0 took
@@ -39,6 +39,13 @@ PRECOMPUTE_PREFIXES = 32  # top 1st-token prefixes speculatively precomputed aft
 # Which words the budget is spent on, and what is precomputed, first: by the
 # first token's log-probability plus this times the log of their count.
 PRIORITY_COUNT_WEIGHT = 0.30
+# Weight on log P(<|commit|> | context + candidate) when the LM's vocabulary
+# defines <|commit|> (Zhiyin-0.1B reranker): penalizes incomplete word/idiom
+# prefixes (無可救, 簽名的). 0.0 leaves standard causal LM scoring unchanged.
+# With COMMIT_TOP > 0, only the leading COMMIT_TOP candidates (when no text
+# follows the cursor) evaluate <|commit|>, keeping single-token words O(1) free.
+COMMIT_WEIGHT = 0.35
+COMMIT_TOP = 8
 
 # ------------------------------------------------------------ joining words (joining.py)
 

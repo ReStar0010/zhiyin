@@ -51,7 +51,7 @@ ARCHIVE="$DIST/${STAGE_NAME}.tar.gz"
 # CPython 3.12.16 from python-build-standalone (matches release/build_app.sh).
 PYTHON_URL="https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.12.16%2B20261208-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
 PYTHON_SHA256="540c6895268822c90e4e285ce22badfce6846c3b36cf8aef62be97cd081a6b0b"
-GGUF_NAME="qwen3-0.6b-base-q4_k_m.gguf"
+GGUF_NAME="zhiyin-0.1b-q8_0.gguf"
 
 die() { echo "build_linux.sh: $*" >&2; exit 1; }
 
@@ -144,8 +144,10 @@ for f in "${DATA_FILES[@]}"; do
 done
 mkdir -p "$STAGE/data/models"
 cp "$ROOT/data/models/$GGUF_NAME" "$STAGE/data/models/$GGUF_NAME"
-if [ -f "$ROOT/data/models/qwen3-0.6b-base-mlx-4bit/LICENSE" ]; then
-  cp "$ROOT/data/models/qwen3-0.6b-base-mlx-4bit/LICENSE" "$STAGE/data/models/LICENSE"
+if [ -f "$ROOT/data/models/zhiyin-0.1b-mlx-8bit/LICENSE" ]; then
+  cp "$ROOT/data/models/zhiyin-0.1b-mlx-8bit/LICENSE" "$STAGE/data/models/LICENSE"
+elif [ -f "$ROOT/data/models/LICENSE" ]; then
+  cp "$ROOT/data/models/LICENSE" "$STAGE/data/models/LICENSE"
 fi
 cp "$ROOT/LICENSE" "$STAGE/LICENSE"
 cp "$HERE/THIRD_PARTY_NOTICES.md" "$STAGE/THIRD_PARTY_NOTICES.md"

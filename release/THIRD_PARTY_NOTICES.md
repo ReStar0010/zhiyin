@@ -27,10 +27,18 @@ of every Python package is in its `*.dist-info` folder under
 
 ## Language model
 
-- **Qwen3-0.6B-Base** (<https://huggingface.co/Qwen/Qwen3-0.6B-Base>),
-  Copyright Alibaba Cloud, under the Apache License 2.0 (full text in
-  `data/models/qwen3-0.6b-base-mlx-4bit/LICENSE`). Modified: its weights are
-  quantized to 4 bits (MLX, group size 64) by `tools/quantize_mlx.py`.
+- **Zhiyin-0.1B** (`data/models/zhiyin-0.1b-mlx-8bit/` on macOS,
+  `data/models/zhiyin-0.1b-q8_0.gguf` on Linux and Windows), a 103M-parameter
+  Traditional Chinese (Taiwan) candidate reranking model derived via structured
+  pruning and knowledge distillation from Alibaba Cloud's
+  **Qwen3-0.6B-Base** (<https://huggingface.co/Qwen/Qwen3-0.6B-Base>) and
+  **Qwen3-4B-Base** (<https://huggingface.co/Qwen/Qwen3-4B-Base>), Copyright
+  Alibaba Cloud, under the Apache License 2.0 (full text in
+  `data/models/zhiyin-0.1b-mlx-8bit/LICENSE` and `data/models/LICENSE`).
+  Modified: vocabulary pruned to a 32,768-token Traditional Chinese + ASCII BPE
+  subset with `<|commit|>`, layers pruned to 12, distilled on Traditional
+  Taiwanese corpora and Zhuyin confusion sets, and quantized to 8 bits (MLX,
+  group size 64, or GGUF Q8_0).
 
 ## Python and packages
 

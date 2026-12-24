@@ -8,8 +8,10 @@
 | -------------------------- | ----------------------------------------------------------------------------------------------- |
 | `bundle.sh`                | 在 Mac 上把程式碼和評測要用的資料打包成 tar.gz                                                  |
 | `slim_ptt.py`              | `bundle.sh` 會呼叫它，把 PTT 的 590 MB `train.txt` 縮成約 60 MB，並驗證抽出的例子和原檔一模一樣 |
-| `right_context_eval.ipynb` | 在 Colab 上執行的筆記本                                                                         |
+| `right_context_eval.ipynb` | 在 Colab 上執行的筆記本（游標後文字 LM 重排調參）                                               |
 | `run_grid.py`              | 筆記本用它平行跑多組設定、整理結果；在 Mac 上也能用來看結果                                     |
+| `train_reranker_01b.ipynb` | 在 Colab H100 / A100 訓練 `Zhiyin-0.1B`（`0.103B` 台灣注音專用 Tree-Rerank 模型）並直接對比評測 |
+| `reranker_01b.py`          | `train_reranker_01b.ipynb` 的防洩漏語料、32k 封閉子詞表、Minitron 剪枝、KD 與注音混淆集重排模組 |
 
 ## 1. 在 Mac 上做 bundle
 
