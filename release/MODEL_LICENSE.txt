@@ -20,7 +20,7 @@ Corresponding Source (both tagged v0.2.1, the release that first shipped
 these weights):
 - Unquantized bf16 model weights, MLX 8-bit weights, GGUF weights, and
   32,768-token tokenizer:
-  https://huggingface.co/mtmatt/Zhiyin-1-Motif-0.1B/tree/v0.2.1
+  https://huggingface.co/mtmattqq/Zhiyin-1-Motif-0.1B/tree/v0.2.1
 - Pruning, distillation, checkpoint-averaging, and quantization scripts
   (colab/reranker_01b.py, tools/merge_checkpoints.py, tools/quantize_mlx.py,
   tools/quantize_gguf.py): https://github.com/mtmatt/zhiyin/tree/v0.2.1

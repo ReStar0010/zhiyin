@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Save the LM for MLX already quantized, so the input method loads it as is.
 
-The daemon otherwise loads mtmatt/Zhiyin-1-Motif-0.1B from the Hugging Face cache
+The daemon otherwise loads mtmattqq/Zhiyin-1-Motif-0.1B from the Hugging Face cache
 (downloading it once) and quantizes it to engine/tuning.py's QUANTIZE_BITS bits on every
 start. This does that once, through the same function
 (lm.load_mlx_model: mlx_lm's load_model, then nn.quantize with group size

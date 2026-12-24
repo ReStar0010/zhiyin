@@ -35,7 +35,7 @@ LEXICON = os.path.join(DATA, "mcbopomofo")
 MODERN = os.path.join(DATA, "corpora", "ptt")
 NGRAM = os.path.join(MODERN, char_ngram.TABLE_NAME)
 GGUF_MODEL = os.path.join(DATA, "models", "zhiyin-1-motif-0.1b-q8_0.gguf")
-LM_ID = "mtmatt/Zhiyin-1-Motif-0.1B"
+LM_ID = "mtmattqq/Zhiyin-1-Motif-0.1B"
 # The same LM saved already quantized to tuning.QUANTIZE_BITS for MLX by
 # tools/quantize_mlx.py (weights identical to quantizing at load time); the
 # release ships it, so the installed app never reaches the network.

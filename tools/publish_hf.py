@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Stage and publish Zhiyin 1 Motif 0.1B weights, tokenizer, license, and model card to Hugging Face.
 
-Uploads to `mtmatt/Zhiyin-1-Motif-0.1B` (or `--repo`) under GPL-3.0-or-later:
+Uploads to `mtmattqq/Zhiyin-1-Motif-0.1B` (or `--repo`) under GPL-3.0-or-later:
   - Root directory: unquantized bf16 Hugging Face checkpoint (`config.json`,
     `model.safetensors`, 32k tokenizer files, `generation_config.json`,
     `LICENSE`, `README.md`) so `transformers`, `mlx_lm`, and `tools/quantize_mlx.py`
-    load `mtmatt/Zhiyin-1-Motif-0.1B` directly.
+    load `mtmattqq/Zhiyin-1-Motif-0.1B` directly.
   - `mlx-8bit/`: the pre-quantized 8-bit MLX folder macOS 知音 ships.
   - `gguf/`: `zhiyin-1-motif-0.1b-q8_0.gguf`, which Linux and Windows 知音
     ship (llama.cpp).
@@ -180,7 +180,7 @@ def main() -> None:
     ap.add_argument("--mlx-dir", default=DEFAULT_MLX, help=f"Pre-quantized MLX 8-bit directory (default: {DEFAULT_MLX})")
     ap.add_argument("--gguf", action="append", default=[],
                     help=f"GGUF file to include under gguf/ (repeatable; default: {DEFAULT_GGUF})")
-    ap.add_argument("--repo", default="mtmatt/Zhiyin-1-Motif-0.1B", help="Target Hugging Face model repo ID")
+    ap.add_argument("--repo", default="mtmattqq/Zhiyin-1-Motif-0.1B", help="Target Hugging Face model repo ID")
     ap.add_argument("--source-ref", default="v0.2.1",
                     help="知音 git tag the card links to, also given to the uploaded revision (default: v0.2.1)")
     ap.add_argument("--version-note", default="Zhiyin 1 Motif 0.1B (Zhiyin 0.2.1)", help="Release label in model card")

@@ -114,6 +114,6 @@ McBopomofo 的詞庫會併入從 PTT 文章找出的新詞和現代用法的詞�
 - 詞庫：[McBopomofo](https://github.com/openvanilla/McBopomofo)（MIT）
 - 評測語料：[UD Chinese GSD](https://github.com/UniversalDependencies/UD_Chinese-GSD)（CC BY-SA 4.0）
 - 現代詞庫與評測語料：[PTT-pretrain-zhtw](https://huggingface.co/datasets/yuhuanstudio/PTT-pretrain-zhtw)（僅供學術研究與個人學習，不得商用；文章著作權屬 PTT 原作者）
-- 語言模型：[Zhiyin 1 Motif 0.1B](https://huggingface.co/mtmatt/Zhiyin-1-Motif-0.1B)（由 [Qwen3-0.6B-Base](https://huggingface.co/Qwen/Qwen3-0.6B-Base) 與 [Qwen3-4B-Base](https://huggingface.co/Qwen/Qwen3-4B-Base) 剪枝與蒸餾訓練，GPL-3.0-or-later；知音程式碼本身維持 MIT）
+- 語言模型：[Zhiyin 1 Motif 0.1B](https://huggingface.co/mtmattqq/Zhiyin-1-Motif-0.1B)（由 [Qwen3-0.6B-Base](https://huggingface.co/Qwen/Qwen3-0.6B-Base) 與 [Qwen3-4B-Base](https://huggingface.co/Qwen/Qwen3-4B-Base) 剪枝與蒸餾訓練，GPL-3.0-or-later；知音程式碼本身維持 MIT）
 
 這些資料都不在 repo 裡，由 `tools/fetch_data.sh` 和 mlx-lm 下載；安裝包裡附上的部分和各套件的授權見 [release/THIRD_PARTY_NOTICES.md](release/THIRD_PARTY_NOTICES.md)。個人資料（`data/personal/`）與評測輸出（`results/`）由 `.gitignore` 排除。

@@ -34,7 +34,7 @@ of every Python package is in its `*.dist-info` folder under
   The full text, the Corresponding Source and the upstream notices are in the
   model's `LICENSE` beside it (`release/MODEL_LICENSE.txt` in the source
   repository). Corresponding Source, tagged `v0.2.1`: the unquantized `bf16`
-  weights at <https://huggingface.co/mtmatt/Zhiyin-1-Motif-0.1B/tree/v0.2.1>,
+  weights at <https://huggingface.co/mtmattqq/Zhiyin-1-Motif-0.1B/tree/v0.2.1>,
   and the pruning, distillation, checkpoint-averaging and quantization scripts
   (`colab/reranker_01b.py`, `tools/merge_checkpoints.py`,
   `tools/quantize_mlx.py`, `tools/quantize_gguf.py`) at

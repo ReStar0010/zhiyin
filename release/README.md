@@ -40,7 +40,7 @@ Releases are built on the maintainer's Mac, not in CI.
    ```
 
    It writes `data/models/zhiyin-1-motif-0.1b-mlx-8bit/` from the bf16
-   weights of `mtmatt/Zhiyin-1-Motif-0.1B` and checks the saved weights are
+   weights of `mtmattqq/Zhiyin-1-Motif-0.1B` and checks the saved weights are
    exactly those the daemon makes when it quantizes at load time. On the GPU
    it gives the 8-bit weights the evaluation ran, which the Hugging Face
    repository also keeps in `mlx-8bit/`; on the CPU (the default, for when
@@ -63,7 +63,7 @@ converter does not know the pruned vocabulary's hash: force its
 pre-tokenizer to `qwen2` (the vocabulary keeps Qwen's pre-tokenizer
 unchanged), as `export_gguf_variants` in `colab/reranker_01b.py` does.
 `tools/publish_hf.py --bf16-dir build/motif-bf16` uploads the three to
-`mtmatt/Zhiyin-1-Motif-0.1B` and tags the revision with the release
+`mtmattqq/Zhiyin-1-Motif-0.1B` and tags the revision with the release
 (`--source-ref`). When a new model ships, change that release tag in all
 the places that name it as the Corresponding Source:
 `release/MODEL_LICENSE.txt`, `release/THIRD_PARTY_NOTICES.md`, and

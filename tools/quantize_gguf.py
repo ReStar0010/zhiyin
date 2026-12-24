@@ -2,7 +2,7 @@
 
 Make the f16 file first with llama.cpp's converter (its repository, or the
 copy vendored in llama-cpp-python's source; it needs torch, transformers and
-gguf), from the mtmatt/Zhiyin-1-Motif-0.1B snapshot:
+gguf), from the mtmattqq/Zhiyin-1-Motif-0.1B snapshot:
 
     python convert_hf_to_gguf.py SNAPSHOT_DIR --outtype f16 \
         --outfile data/models/zhiyin-1-motif-0.1b-f16.gguf
