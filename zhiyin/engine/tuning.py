@@ -40,7 +40,7 @@ PRECOMPUTE_PREFIXES = 32  # top 1st-token prefixes speculatively precomputed aft
 # first token's log-probability plus this times the log of their count.
 PRIORITY_COUNT_WEIGHT = 0.30
 # Weight on log P(<|commit|> | context + candidate) when the LM's vocabulary
-# defines <|commit|> (Zhiyin-0.1B reranker): penalizes incomplete word/idiom
+# defines <|commit|> (Zhiyin 1 Motif 0.1B reranker): penalizes incomplete word/idiom
 # prefixes (無可救, 簽名的). 0.0 leaves standard causal LM scoring unchanged.
 # With COMMIT_TOP > 0, only the leading COMMIT_TOP candidates (when no text
 # follows the cursor) evaluate <|commit|>, keeping single-token words O(1) free.

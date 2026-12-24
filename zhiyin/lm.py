@@ -142,7 +142,10 @@ def load_mlx_model(model_id, quantize_bits=None, group_size=64, return_config=Fa
     if not os.path.isdir(folder):
         from huggingface_hub import snapshot_download
 
-        folder = snapshot_download(model_id, allow_patterns=["*.json", "*.safetensors"])
+        # Only the root's bf16 checkpoint: fnmatch's * also matches the
+        # mlx-8bit/ and gguf/ copies Zhiyin's repository keeps beside it.
+        folder = snapshot_download(model_id, allow_patterns=["*.json", "*.safetensors"],
+                                   ignore_patterns=["mlx-8bit/*", "gguf/*"])
     model, config = load_model(pathlib.Path(folder))
     tokenizer = Tokenizer(folder)
     if quantize_bits is not None:

@@ -7,7 +7,7 @@
 #                      PTT authors (see its README.md). modern_corpus.py then builds the modern
 #                      lexicon and the character n-gram table from them, one step at a time; a
 #                      step is skipped when its outputs are newer than its inputs.
-# The LM (Qwen/Qwen3-0.6B-Base, Apache-2.0) is fetched by mlx-lm on first use.
+# The LM (mtmatt/Zhiyin-1-Motif-0.1B, GPL-3.0-or-later) is fetched by mlx-lm on first use.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

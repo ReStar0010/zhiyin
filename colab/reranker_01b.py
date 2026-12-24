@@ -1099,9 +1099,8 @@ def prune_qwen3_to_01b(
     student.save_pretrained(out_dir, safe_serialization=True)
     for fname in os.listdir(tok_dir):
         shutil.copyfile(os.path.join(tok_dir, fname), os.path.join(out_dir, fname))
-    lic_src = os.path.join(base_model_dir, "LICENSE")
-    if os.path.exists(lic_src):
-        shutil.copyfile(lic_src, os.path.join(out_dir, "LICENSE"))
+    # The pruned model is GPL-3.0-or-later; its license carries Qwen's Apache-2.0 notice.
+    shutil.copyfile(os.path.join(REPO_ROOT, "release", "MODEL_LICENSE.txt"), os.path.join(out_dir, "LICENSE"))
 
     meta = {
         "total_params": n_params,

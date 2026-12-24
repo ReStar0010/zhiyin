@@ -27,18 +27,29 @@ of every Python package is in its `*.dist-info` folder under
 
 ## Language model
 
-- **Zhiyin-0.1B** (`data/models/zhiyin-0.1b-mlx-8bit/` on macOS,
-  `data/models/zhiyin-0.1b-q8_0.gguf` on Linux and Windows), a 103M-parameter
-  Traditional Chinese (Taiwan) candidate reranking model derived via structured
-  pruning and knowledge distillation from Alibaba Cloud's
-  **Qwen3-0.6B-Base** (<https://huggingface.co/Qwen/Qwen3-0.6B-Base>) and
-  **Qwen3-4B-Base** (<https://huggingface.co/Qwen/Qwen3-4B-Base>), Copyright
-  Alibaba Cloud, under the Apache License 2.0 (full text in
-  `data/models/zhiyin-0.1b-mlx-8bit/LICENSE` and `data/models/LICENSE`).
-  Modified: vocabulary pruned to a 32,768-token Traditional Chinese + ASCII BPE
-  subset with `<|commit|>`, layers pruned to 12, distilled on Traditional
-  Taiwanese corpora and Zhuyin confusion sets, and quantized to 8 bits (MLX,
-  group size 64, or GGUF Q8_0).
+- **Zhiyin 1 Motif 0.1B** (`data/models/zhiyin-1-motif-0.1b-mlx-8bit/` on macOS,
+  `data/models/zhiyin-1-motif-0.1b-q8_0.gguf` on Linux and Windows), Copyright
+  (c) 2026 mtmatt, licensed under the **GNU General Public License v3.0 or
+  later (`GPL-3.0-or-later`)**; 知音's own source code remains MIT-licensed.
+  The full text, the Corresponding Source and the upstream notices are in the
+  model's `LICENSE` beside it (`release/MODEL_LICENSE.txt` in the source
+  repository). Corresponding Source, tagged `v0.2.1`: the unquantized `bf16`
+  weights at <https://huggingface.co/mtmatt/Zhiyin-1-Motif-0.1B/tree/v0.2.1>,
+  and the pruning, distillation, checkpoint-averaging and quantization scripts
+  (`colab/reranker_01b.py`, `tools/merge_checkpoints.py`,
+  `tools/quantize_mlx.py`, `tools/quantize_gguf.py`) at
+  <https://github.com/mtmatt/zhiyin/tree/v0.2.1>.
+  Upstream attribution: derived via structured pruning and knowledge
+  distillation from Alibaba Cloud's **Qwen3-0.6B-Base**
+  (<https://huggingface.co/Qwen/Qwen3-0.6B-Base>) and **Qwen3-4B-Base**
+  (<https://huggingface.co/Qwen/Qwen3-4B-Base>), Copyright 2024 Alibaba Cloud,
+  under the Apache License 2.0 (modified: vocabulary pruned to a
+  32,768-token Traditional Chinese + ASCII BPE subset with `<|commit|>`, layers
+  pruned to 12, distilled and fine-tuned on Taiwanese text and Zhuyin
+  confusion sets, two fine-tuned checkpoints averaged, and quantized to 8-bit
+  MLX or GGUF Q8_0). The training text includes, among others, the PTT
+  training split noted above, Wikipedia and Taiwanese web prose; the model
+  card on Hugging Face lists every dataset.
 
 ## Python and packages
 
