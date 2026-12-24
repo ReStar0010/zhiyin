@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<title>知音 demo</title>
+<!--
+  The README demo: replays tools/demo/trace.json (the engine's real rankings,
+  key by key) in a drawn macOS text field and candidate panel. record.py sets
+  window.RECORDING, hands the trace to setupDemo and calls renderAt(ms) once
+  per frame, so the video does not depend on how fast the browser runs.
+  Opened by hand (served over http, to fetch trace.json) it plays on its own.
+-->
+<style>
+  :root {
+    --bg-top: #0d3b36;
+    --bg-bottom: #082522;
+    --ink: #1d1d1f;
+    --muted: #6e6e73;
+    --on-dark: #f2f5f3;
+    --on-dark-muted: #a9c4bd;
+    --accent: #0a64d8;          /* macOS selected-content blue */
+    --window: #fbfbfd;
+    --panel: rgba(246, 246, 248, 0.96);
+    --text-display: 44px;       /* the text field: what is typed */
+    --text-body: 26px;          /* captions, candidates */
+    --text-sm: 18px;            /* key labels, footers */
+    /* SF for Latin text (its hyphen is a hyphen), PingFang for Chinese. */
+    font-family: system-ui, "PingFang TC", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1280px; height: 720px; overflow: hidden; }
+  body {
+    background: radial-gradient(120% 90% at 20% 0%, #13524a 0%, var(--bg-top) 38%, var(--bg-bottom) 100%);
+    color: var(--on-dark);
+    font-variant-numeric: tabular-nums;
+  }
+  .stage { position: absolute; inset: 0; }
+
+  .caption {
+    position: absolute; left: 96px; top: 52px; right: 96px;
+    display: flex; align-items: baseline; gap: 20px;
+    font-size: var(--text-body); font-weight: 600; letter-spacing: -0.01em;
+  }
+  .caption .count { font-size: var(--text-sm); font-weight: 500; color: var(--on-dark-muted); }
+
+  .window {
+    position: absolute; left: 96px; top: 112px; width: 1088px; height: 384px;
+    background: var(--window); border-radius: 14px;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    color: var(--ink);
+  }
+  .titlebar { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 16px;
+              border-bottom: 1px solid #e6e6ea; }
+  .light { width: 12px; height: 12px; border-radius: 50%; }
+  .titlebar .name { margin-left: 12px; font-size: var(--text-sm); color: var(--muted); }
+  .field { position: absolute; left: 40px; right: 40px; top: 96px;
+           font-size: var(--text-display); line-height: 1.25; white-space: nowrap; }
+  .marked { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 8px;
+            color: var(--ink); }
+  .caret { display: inline-block; width: 3px; height: 1.05em; margin-left: 2px;
+           vertical-align: -0.16em; background: var(--accent); }
+
+  .panel {
+    position: absolute; min-width: 260px; padding: 10px 8px 8px;
+    background: var(--panel); border-radius: 10px; color: var(--ink);
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(0, 0, 0, 0.06);
+    font-size: var(--text-body); line-height: 1.5;
+  }
+  .row { display: flex; align-items: baseline; gap: 10px; padding: 1px 10px; border-radius: 6px; white-space: nowrap; }
+  .row .num { font-size: var(--text-sm); color: var(--muted); min-width: 2.2em; }
+  .row.sel { background: var(--accent); color: #fff; }
+  .row.sel .num { color: rgba(255, 255, 255, 0.8); }
+  .footer { display: flex; justify-content: space-between; gap: 24px; padding: 4px 10px 0;
+            font-size: var(--text-sm); color: var(--muted); }
+
+  .keys { position: absolute; left: 96px; right: 96px; bottom: 100px; height: 92px;
+          display: flex; gap: 12px; align-items: flex-end; }
+  .key {
+    min-width: 72px; height: 80px; padding: 8px 14px; border-radius: 12px;
+    background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14);
+    display: flex; flex-direction: column; justify-content: space-between; align-items: center;
+    color: var(--on-dark-muted);
+  }
+  .key .cap { font-size: var(--text-sm); font-weight: 600; }
+  .key .sym { font-size: var(--text-body); color: var(--on-dark); }
+  .key.now { background: var(--on-dark); color: var(--ink); border-color: transparent; }
+  .key.now .sym, .key.now .cap { color: var(--ink); }
+
+  .brand { position: absolute; left: 96px; right: 96px; bottom: 40px;
+           display: flex; justify-content: space-between; align-items: baseline; }
+  .brand .mark { font-size: var(--text-body); font-weight: 700; letter-spacing: 0.04em; }
+  .brand .note { font-size: var(--text-sm); color: var(--on-dark-muted); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="caption"><span id="caption"></span><span class="count" id="count"></span></div>
+  <div class="window">
+    <div class="titlebar">
+      <span class="light" style="background:#ff5f57"></span>
+      <span class="light" style="background:#febc2e"></span>
+      <span class="light" style="background:#28c840"></span>
+      <span class="name">文字編輯</span>
+    </div>
+    <div class="field"><span id="before"></span><span class="marked" id="marked"></span><span class="caret" id="caret"></span></div>
+  </div>
+  <div class="panel" id="panel" hidden></div>
+  <div class="keys" id="keys"></div>
+  <div class="brand">
+    <span class="mark">知音 <span style="font-weight:500" id="version"></span></span>
+    <span class="note" id="note">候選字是引擎實際排出的結果；視窗為示意重繪</span>
+  </div>
+</div>
+<script>
+"use strict";
+// Pacing, in ms. Abbreviated input is slower so each candidate can be read.
+const INTRO = 900, HOLD = 1300, AFTER = 1500, FADE = 350;
+const PER_KEY = { first: 520, butlast: 420, full: 210, tones: 190, keys: 230 };
+const SHOWN_KEYS = 10;  // keycaps on screen at once
+const KEY_LIT = 160;    // how long the newest keycap stays lit
+const STAGE_WIDTH = 1280, MARGIN = 96;  // the stage and its side margins, as in the CSS
+const KEY_LABEL = { " ": "space", "⏎": "return" };
+
+let timeline = null;
+
+function buildTimeline(trace) {
+  let t = 0;
+  const scenes = trace.scenes.map((scene, index) => {
+    const start = t;
+    const perKey = PER_KEY[scene.style || "keys"];
+    const keyTimes = scene.steps.map((_, i) => start + INTRO + i * perKey);
+    const enter = keyTimes[keyTimes.length - 1] + HOLD;
+    const end = enter + AFTER;
+    t = end;
+    return { scene, index, start, keyTimes, enter, end };
+  });
+  return { scenes, duration: t };
+}
+
+function sceneAt(ms) {
+  return timeline.scenes.find(s => ms < s.end) || timeline.scenes[timeline.scenes.length - 1];
+}
+
+function keycap(key, symbol, now) {
+  const div = document.createElement("div");
+  div.className = "key" + (now ? " now" : "");
+  const cap = document.createElement("span");
+  cap.className = "cap";
+  cap.textContent = KEY_LABEL[key] || key.toUpperCase();
+  const sym = document.createElement("span");
+  sym.className = "sym";
+  sym.textContent = symbol;
+  div.append(cap, sym);
+  return div;
+}
+
+// The first page of candidates, the first highlighted: Enter commits it, and
+// trace.py checks that each scene's target is that candidate.
+function renderPanel(step) {
+  const panel = document.getElementById("panel");
+  panel.replaceChildren();
+  step.page.forEach((word, i) => {
+    const row = document.createElement("div");
+    row.className = "row" + (i === 0 ? " sel" : "");
+    const num = document.createElement("span");
+    num.className = "num";
+    num.textContent = "⇧" + (i + 1);
+    const text = document.createElement("span");
+    text.textContent = word;
+    row.append(num, text);
+    panel.append(row);
+  });
+  const footer = document.createElement("div");
+  footer.className = "footer";
+  const pages = document.createElement("span");
+  pages.textContent = "1/" + step.pages;
+  const ms = document.createElement("span");
+  ms.textContent = "排序 " + Math.round(step.ms) + " ms";
+  footer.append(pages, ms);
+  panel.append(footer);
+  // Under the caret, as CandidatePanel does.
+  const caret = document.getElementById("caret").getBoundingClientRect();
+  panel.style.left = Math.min(caret.left - 12, STAGE_WIDTH - MARGIN - panel.offsetWidth) + "px";
+  panel.style.top = caret.bottom + 14 + "px";
+}
+
+// The whole screen at `ms` into the video, from the timeline alone.
+function renderAt(ms) {
+  const slot = sceneAt(ms);  // the scene and its times
+  const { scene, keyTimes, enter } = slot;
+  const typed = keyTimes.filter(k => ms >= k).length;  // keys pressed so far
+  const committed = ms >= enter;
+  const step = typed > 0 ? scene.steps[typed - 1] : null;
+
+  document.getElementById("caption").textContent = scene.caption;
+  document.getElementById("count").textContent = (slot.index + 1) + " / " + timeline.scenes.length;
+  document.getElementById("before").textContent = scene.context + (committed ? scene.target : "");
+  document.getElementById("marked").textContent = !committed && step ? step.symbols : "";
+
+  const panel = document.getElementById("panel");
+  panel.hidden = committed || !step;
+  if (!panel.hidden) renderPanel(step);
+
+  // Keycaps: the last few keys, the newest lit for a moment after it is pressed.
+  const pressed = scene.steps.slice(0, typed).map(st => [st.key, st.symbols.slice(-1)]);
+  if (committed) pressed.push(["⏎", "送出"]);
+  const lastAt = committed ? enter : keyTimes[typed - 1];
+  const keys = document.getElementById("keys");
+  keys.replaceChildren(...pressed.slice(-SHOWN_KEYS).map(([key, sym], i, shown) =>
+    keycap(key, sym, i === shown.length - 1 && ms - lastAt < KEY_LIT)));
+
+  // Fade between scenes; the brand line stays.
+  const fadeIn = (ms - slot.start) / FADE, fadeOut = (slot.end - ms) / FADE;
+  const opacity = String(Math.max(0, Math.min(1, fadeIn, fadeOut)));
+  for (const el of [document.querySelector(".caption"), document.querySelector(".window"), panel, keys]) {
+    el.style.opacity = opacity;
+  }
+}
+
+window.setupDemo = function (trace) {
+  timeline = buildTimeline(trace);
+  document.getElementById("version").textContent = trace.version;
+  renderAt(0);
+  return timeline.duration;
+};
+window.renderAt = renderAt;
+
+// Opened by hand: play in real time.
+if (!window.RECORDING) {
+  fetch("trace.json").then(r => r.json()).then(trace => {
+    const duration = window.setupDemo(trace);
+    const t0 = performance.now();
+    const tick = () => { renderAt((performance.now() - t0) % duration); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
+}
+</script>
+</body>
+</html>
