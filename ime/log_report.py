@@ -33,7 +33,7 @@ its own per-key caches and budgets: to judge a change, compare two replays,
 before and after it, over the same days (consecutive contexts overlap, so a
 word's replay also depends on which ones came before it).
 
-Usage: .venv/bin/python ime/log_report.py [--days N] [--now] [--replay] [--log PATH] [--worst K]
+Usage: .venv/bin/python ime/log_report.py [--days N] [--now] [--replay] [--causal] [--numbers-only] [--weekly] [--log PATH] [--worst K]
 """
 
 import argparse
@@ -52,6 +52,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "zhiyin"))
 import char_ngram  # noqa: E402
 import collision_stats as cs  # noqa: E402
 import engine as eg  # noqa: E402
+from lm import make_segmenter  # noqa: E402
 
 # Where the daemon writes the log; where it would, when the log is off now
 # (one kept before it was turned off is still reported).
@@ -256,7 +257,7 @@ def retries(abandons, commits):
     return out
 
 
-def abandon_report(pairs, commits):
+def abandon_report(pairs, commits, numbers_only=False):
     print("## 放棄的輸入\n")
     if not pairs:
         print("沒有。\n")
@@ -280,6 +281,8 @@ def abandon_report(pairs, commits):
     if given_up[None]:
         print(f"| 無法判斷（英文等） | – | {given_up[None]} | – |")
     print()
+    if numbers_only:
+        return
     print(f"最近 {min(len(pairs), SHOWN_ABANDONS)} 次：\n")
     print("| 放棄的注音 | 當時第一頁 | 要打的詞 | 打法 | 方式 |")
     print("| --- | --- | --- | --- | --- |")
@@ -450,18 +453,167 @@ def table(now, before):
     return "\n".join(rows)
 
 
-def replay_report(commits, pairs, shown):
-    """Ranks logged words again (see the module docstring); prints a section."""
+def seed_personal_before(personal, messages_path, cutoff_ts, readings, occ):
+    """Seed `personal` strictly from messages whose timestamp is < cutoff_ts."""
+    if not messages_path or not os.path.exists(messages_path):
+        return 0
+    segment = make_segmenter(readings, occ)
+    seeded = 0
+    with open(messages_path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            ts = rec.get("ts")
+            text = rec.get("text")
+            if not isinstance(text, str) or not text:
+                continue
+            if cutoff_ts is not None and isinstance(ts, (int, float)) and ts >= cutoff_ts:
+                continue
+            prev = None
+            for form in segment(text):
+                if all(map(cs.is_cjk, form)) and form in readings:
+                    personal.learn(form, prev)
+                    prev = form
+                else:
+                    prev = None
+            seeded += 1
+    return seeded
+
+
+def _learn_commit_causal(engine, entry):
+    """Apply a historical commit to `engine.personal` without mutating context."""
+    word = entry.get("word") or ""
+    if not word:
+        return
+    if word.isascii():
+        if " " not in word and not any(ch in word for ch in "/."):
+            engine.personal.learn_english(word)
+        return
+    pieces = engine._pieces_of(word)
+    prev = entry.get("prev")
+    for p in pieces:
+        engine.personal.learn(p, prev)
+        prev = p
+    syms = entry.get("symbols")
+    if syms and (entry.get("rank") or 0) > 1:
+        engine.personal.learn_pick(syms, word)
+
+
+def _unlearn_taken_back_causal(engine, entry):
+    for w in entry.get("words") or ():
+        if w and not w.isascii():
+            for p in engine._pieces_of(w):
+                engine.personal.learn(p, None, sign=-1)
+
+
+def weekly_report(entries, abandons):
+    """Numbers-only weekly summary of Chinese commits and total keystrokes/char."""
+    lexicon = lexicon_readings()
+    weeks = collections.defaultdict(collections.Counter)
+
+    def week_of(ts_ms):
+        t = time.localtime(ts_ms / 1000)
+        return time.strftime("%Y-%m-%d", time.localtime(ts_ms / 1000 - t.tm_wday * 86400))
+
+    for e in entries:
+        if e["word"].isascii() or not e.get("symbols"):
+            continue
+        w = weeks[week_of(e["ts"])]
+        w["n"] += 1
+        w["chars"] += len(e["word"])
+        w["long"] += len(e["word"]) >= 3
+        w["multiword"] += e["word"] not in lexicon
+        w["first"] += (e.get("rank") or 0) == 1
+        w["commit_keys"] += len(keys_of(e))
+    for a in abandons:
+        w = weeks[week_of(a["ts"])]
+        w["abandons"] += 1
+        ak = keys_of(a)
+        w["abandon_keys"] += len(ak) if ak else (len(a.get("symbols") or "") + 1)
+
+    print("## 每週趨勢\n")
+    if not any(w["n"] for w in weeks.values()):
+        print("沒有中文送出紀錄。\n")
+        return
+    print("| 週起始 | 中文送出 | 平均字數 | 跨詞比例 | 3+ 字比例 | 首選命中 | 送出鍵／字 | 總按鍵／字（含放棄退格） | 放棄次數 |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    for monday in sorted(weeks):
+        w = weeks[monday]
+        if not w["n"]:
+            continue
+        mean_len = w["chars"] / w["n"]
+        commit_k_ch = w["commit_keys"] / max(w["chars"], 1)
+        total_k_ch = (w["commit_keys"] + w["abandon_keys"]) / max(w["chars"], 1)
+        print(
+            f"| {monday} | {w['n']} | {mean_len:.2f} | {pct(w['multiword'], w['n'])} "
+            f"| {pct(w['long'], w['n'])} | {pct(w['first'], w['n'])} "
+            f"| {commit_k_ch:.2f} | {total_k_ch:.2f} | {w['abandons']} |"
+        )
+    print()
+
+
+def _print_replay_slice(label, then_ranks, now_ranks):
+    n = len(then_ranks)
+    if not n:
+        return
+    print(f"### {label}（{n} 次送出，記錄時 → 現在）\n")
+    print("| 指標 | 記錄時 | 現在 |")
+    print("| --- | --- | --- |")
+    for metric, test in (
+        ("首選命中", lambda r: r == 1),
+        ("第一頁", lambda r: r is not None and r <= PAGE),
+        ("不在候選", lambda r: r is None),
+    ):
+        print(f"| {metric} | {pct(sum(map(test, then_ranks)), n)} | {pct(sum(map(test, now_ranks)), n)} |")
+    print()
+
+
+def replay_report(
+    commits,
+    pairs,
+    shown,
+    *,
+    causal=False,
+    numbers_only=False,
+    all_entries=None,
+    all_taken_back=None,
+    seed_messages=None,
+    use_lm=True,
+):
+    """Ranks logged words again (see the module docstring); prints a section.
+
+    With `causal=True`, personal counts start empty (seeded only from messages
+    strictly older than the earliest log event if `seed_messages` is given) and
+    each historical commit / taken_back is applied strictly *after* ranking
+    events at or before its timestamp — eliminating future-count leakage.
+    """
     commits = [
         c for c in commits
         if isinstance(c.get("context"), str) and c.get("symbols") and isinstance(c.get("rank"), int)
     ]
     pairs = [(a, c) for a, c in pairs if c and isinstance(a.get("context"), str)]
-    print("## 重播：用目前的排序重跑\n")
+    mode_tag = "（因果無洩漏：僅用當下之前個人詞頻）" if causal else ""
+    print(f"## 重播：用目前的排序重跑{mode_tag}\n")
     if not commits and not pairs:
         print("沒有記下前文的紀錄可以重播。\n")
         return
-    engine = eg.Engine(eg.load_personal(messages=None), use_lm=True)
+
+    if causal:
+        no_file = os.devnull + ".none"
+        personal = eg.PersonalModel(no_file)
+        engine = eg.Engine(personal, use_lm=use_lm)
+        history = list(all_entries if all_entries is not None else commits)
+        history_tb = list(all_taken_back or [])
+        all_ts = [e["ts"] for e in history] + [t["ts"] for t in history_tb]
+        cutoff_ts = min(all_ts) if all_ts else None
+        seeded = seed_personal_before(
+            personal, seed_messages, cutoff_ts, engine.lexicon.readings, engine.lexicon.occ
+        )
+        print(f"因果起始狀態：種子訊息 {seeded} 筆（嚴格早於最早紀錄），個人詞頻從歷史事件依序累加。\n")
+    else:
+        engine = eg.Engine(eg.load_personal(messages=None), use_lm=use_lm)
 
     def rank_now(entry, word):
         engine.set_context(entry["context"])
@@ -469,50 +621,95 @@ def replay_report(commits, pairs, shown):
         ranked, _ = engine.rank(list(entry["symbols"]))
         return ranked.index(word) + 1 if word in ranked else None
 
+    lexicon = lexicon_readings()
     then, now_ = [], []
+    single_then, single_now = [], []
+    multi_then, multi_now = [], []
     changed = []
-    for c in commits:
-        r = rank_now(c, c["word"])
-        then.append(c["rank"])
-        now_.append(r)
-        if r != c["rank"]:
-            changed.append((c, r))
-    n = len(commits)
+    pair_results = []
+
+    if causal:
+        target_commit_ids = {id(c) for c in commits}
+        events = []
+        for c in history:
+            events.append((c["ts"], 0, "commit", c))
+        for tb in history_tb:
+            events.append((tb["ts"], 1, "taken_back", tb))
+        for a, c in pairs:
+            events.append((a["ts"], 2, "abandon", (a, c)))
+        events.sort(key=lambda item: (item[0], item[1]))
+        max_target_ts = max(
+            [c["ts"] for c in commits] + [a["ts"] for a, _ in pairs]
+        )
+        for ts, _, kind, payload in events:
+            if ts > max_target_ts:
+                break
+            if kind == "commit":
+                if id(payload) in target_commit_ids:
+                    r = rank_now(payload, payload["word"])
+                    then.append(payload["rank"])
+                    now_.append(r)
+                    if payload["word"] in lexicon:
+                        single_then.append(payload["rank"])
+                        single_now.append(r)
+                    elif not payload["word"].isascii():
+                        multi_then.append(payload["rank"])
+                        multi_now.append(r)
+                    if r != payload["rank"]:
+                        changed.append((payload, r))
+                _learn_commit_causal(engine, payload)
+            elif kind == "taken_back":
+                _unlearn_taken_back_causal(engine, payload)
+            elif kind == "abandon":
+                a, c = payload
+                keys = c["keys_meant"] if c["typo"] else a["symbols"]
+                r = rank_now(dict(a, symbols=keys), c["word"])
+                pair_results.append((a, c, r))
+    else:
+        for c in commits:
+            r = rank_now(c, c["word"])
+            then.append(c["rank"])
+            now_.append(r)
+            if c["word"] in lexicon:
+                single_then.append(c["rank"])
+                single_now.append(r)
+            elif not c["word"].isascii():
+                multi_then.append(c["rank"])
+                multi_now.append(r)
+            if r != c["rank"]:
+                changed.append((c, r))
+        for a, c in pairs:
+            keys = c["keys_meant"] if c["typo"] else a["symbols"]
+            r = rank_now(dict(a, symbols=keys), c["word"])
+            pair_results.append((a, c, r))
+
+    n = len(then)
     if n:
-        print(f"{n} 次送出（記錄時 → 現在）：\n")
-        print("| 指標 | 記錄時 | 現在 |")
-        print("| --- | --- | --- |")
-        for label, test in (
-            ("首選命中", lambda r: r == 1),
-            ("第一頁", lambda r: r is not None and r <= PAGE),
-            ("不在候選", lambda r: r is None),
-        ):
-            print(f"| {label} | {pct(sum(map(test, then)), n)} | {pct(sum(map(test, now_)), n)} |")
-        print()
+        _print_replay_slice("全部送出", then, now_)
+        _print_replay_slice("單一詞回歸檢查（詞庫單詞）", single_then, single_now)
+        _print_replay_slice("跨詞送出（非詞庫單詞）", multi_then, multi_now)
         worse = [(c, r) for c, r in changed if r is None or r > c["rank"]]
         better = [(c, r) for c, r in changed if r is not None and r < c["rank"]]
         for title, rows in (("變差", worse), ("變好", better)):
-            print(f"{title} {len(rows)} 次" + ("：\n" if rows else "。\n"))
-            if rows:
+            if numbers_only or not rows:
+                print(f"{title} {len(rows)} 次。\n")
+            else:
+                print(f"{title} {len(rows)} 次：\n")
                 print("| 詞 | 注音 | 記錄時 | 現在 |")
                 print("| --- | --- | --- | --- |")
                 for c, r in rows[:shown]:
                     print(f"| {c['word']} | {c['symbols']} | {c['rank']} | {r or '不在'} |")
                 print()
-    if pairs:
-        # Typed right, the keys as logged (tones and all); with one symbol
-        # fixed, the fixed keys, without tones.
+    if pair_results:
         for title, group in (
-            ("沒打錯", [(a, c) for a, c in pairs if not c["typo"]]),
-            ("改掉一個打錯的符號後", [(a, c) for a, c in pairs if c["typo"]]),
+            ("沒打錯", [(a, c, r) for a, c, r in pair_results if not c["typo"]]),
+            ("改掉一個打錯的符號後", [(a, c, r) for a, c, r in pair_results if c["typo"]]),
         ):
             if not group:
                 continue
-            then_hits = sum(c["word"] in (a.get("shown") or [])[:PAGE] for a, c in group)
-            now_, later = collections.Counter(), []
-            for a, c in group:
-                keys = c["keys_meant"] if c["typo"] else a["symbols"]
-                r = rank_now(dict(a, symbols=keys), c["word"])
+            then_hits = sum(c["word"] in (a.get("shown") or [])[:PAGE] for a, c, _ in group)
+            buckets, later = collections.Counter(), []
+            for _, _, r in group:
                 if r is not None and r > PAGE:
                     later.append(r)
                 if r is None:
@@ -521,12 +718,12 @@ def replay_report(commits, pairs, shown):
                     where = "第一頁"
                 else:
                     where = "後面幾頁"
-                now_[where] += 1
+                buckets[where] += 1
             ranks = f"（第 {'、'.join(map(str, sorted(later)))} 名）" if later else ""
             print(
                 f"放棄後一分鐘內打出的 {len(group)} 個詞（{title}），用放棄時的注音重排："
-                f"當時在第一頁 {then_hits} 個；現在第一頁 {now_['第一頁']} 個、"
-                f"後面幾頁 {now_['後面幾頁']} 個{ranks}、完全不在候選 {now_['不在候選']} 個。\n"
+                f"當時在第一頁 {then_hits} 個；現在第一頁 {buckets['第一頁']} 個、"
+                f"後面幾頁 {buckets['後面幾頁']} 個{ranks}、完全不在候選 {buckets['不在候選']} 個。\n"
             )
 
 
@@ -537,6 +734,31 @@ def main():
     ap.add_argument("--log", default=LOG, help=f"the log (default: {LOG})")
     ap.add_argument("--worst", type=int, default=15, help="worst-ranked commits to list")
     ap.add_argument("--replay", action="store_true", help="rank the logged words again with the engine as it is now")
+    ap.add_argument(
+        "--causal",
+        action="store_true",
+        help="with --replay: accumulate personal counts strictly from events before each replayed word",
+    )
+    ap.add_argument(
+        "--seed-messages",
+        default=eg.MESSAGES,
+        help="with --replay --causal: seed messages strictly older than the earliest log event (default: %(default)s)",
+    )
+    ap.add_argument(
+        "--no-seed-messages",
+        action="store_true",
+        help="with --replay --causal: start personal counts empty without seeding from messages.jsonl",
+    )
+    ap.add_argument(
+        "--numbers-only",
+        action="store_true",
+        help="omit all personal words and typed Zhuyin strings (print aggregate numbers only)",
+    )
+    ap.add_argument(
+        "--weekly",
+        action="store_true",
+        help="print weekly mean commit length, multi-word share, and total keystrokes per char",
+    )
     args = ap.parse_args()
     if args.days <= 0:
         ap.error("--days must be positive")
@@ -554,7 +776,8 @@ def main():
             return time.mktime((y, m, d - days_back, 0, 0, 0, 0, 0, -1)) * 1000
 
         end, start, earlier = midnight(0), midnight(args.days), midnight(2 * args.days)
-    entries, abandons, taken_back = load(log_files(args.log, earlier))
+    since_ms = 0 if (args.causal or args.weekly) else earlier
+    entries, abandons, taken_back = load(log_files(args.log, since_ms))
     now = [e for e in entries if start <= e["ts"] < end]
     before = [e for e in entries if earlier <= e["ts"] < start]
     gave_up = [a for a in abandons if start <= a["ts"] < end]
@@ -564,9 +787,11 @@ def main():
 
     print(f"# 打字紀錄報告（{day(start)} → {day(end)}）\n")
     print(f"讀了 {len(entries)} 筆送出紀錄；這段期間 {len(now)} 筆，前一段 {len(before)} 筆。\n")
+    if args.weekly:
+        weekly_report(entries, abandons)
     if not now:
         print("這段期間沒有送出紀錄。\n")
-        abandon_report(retries(gave_up, entries), now)
+        abandon_report(retries(gave_up, entries), now, numbers_only=args.numbers_only)
         return
     # Paired over the whole log, so a pair across a window's edge counts in
     # the window of its wrong commit.
@@ -588,7 +813,7 @@ def main():
     in_now = {id(e) for e in now}
     redos = [(a, b) for a, b in all_redos if id(a) in in_now]
     print("## 誤送出後重打\n")
-    if redos:
+    if redos and not args.numbers_only:
         print(f"{REDO_MS // 1000} 秒內用同一串注音改送出別的詞，前一次當作選錯（不算進「扣掉誤送出」的首選命中）：\n")
         print("| 注音 | 先送出 | 名次 | 改送出 | 名次 | 間隔 |")
         print("| --- | --- | --- | --- | --- | --- |")
@@ -598,19 +823,36 @@ def main():
                 f"| {a['symbols']} | {a['word']} | {a.get('rank') or '–'} "
                 f"| {b['word']} | {b.get('rank') or '–'} | {gap} 秒 |"
             )
+    elif redos:
+        print(f"共 {len(redos)} 次。")
     else:
         print("沒有。")
     print()
     print("## 送出後刪掉、接著又打字（已取消學習）\n")
     if deleted:
         words = collections.Counter(w for t in deleted for w in t["words"])
-        listed = "、".join(w + (f" ×{n}" if n > 1 else "") for w, n in words.most_common())
-        print(f"{len(deleted)} 次，共 {sum(words.values())} 個詞：{listed}\n")
+        if args.numbers_only:
+            print(f"{len(deleted)} 次，共 {sum(words.values())} 個詞。\n")
+        else:
+            listed = "、".join(w + (f" ×{n}" if n > 1 else "") for w, n in words.most_common())
+            print(f"{len(deleted)} 次，共 {sum(words.values())} 個詞：{listed}\n")
     else:
         print("沒有。\n")
-    abandon_report(retries(gave_up, entries), now)
+    abandon_report(retries(gave_up, entries), now, numbers_only=args.numbers_only)
     if args.replay:
-        replay_report(now, retries(gave_up, entries), args.worst)
+        replay_report(
+            now,
+            retries(gave_up, entries),
+            args.worst,
+            causal=args.causal,
+            numbers_only=args.numbers_only,
+            all_entries=entries,
+            all_taken_back=taken_back,
+            seed_messages=None if args.no_seed_messages else args.seed_messages,
+        )
+
+    if args.numbers_only:
+        return
 
     misses = [e for e in now if (e.get("rank") or 0) > 1]
     worst = sorted(misses, key=lambda e: -e["rank"])[: args.worst]
