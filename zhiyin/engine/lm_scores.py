@@ -3,6 +3,8 @@ and until those are computed, upper bounds that cost no pass."""
 
 import time
 
+from . import tuning
+
 
 class LmScores:
     """Remembered until the context changes (forget)."""
@@ -12,6 +14,7 @@ class LmScores:
         self.exact = {}  # word -> log P(word | context)
         self.bounds = {}  # word -> an upper bound of it, for the others looked up
         self._right = {}  # (word, text after the cursor) -> log P(the text | context + word)
+        self._commit = {}  # word -> log P(<|commit|> | context + word)
         self.seconds = 0.0  # spent in the LM since the caller last reset it
 
     def forget(self):
@@ -19,17 +22,25 @@ class LmScores:
         self.exact.clear()
         self.bounds.clear()
         self._right.clear()
+        self._commit.clear()
         self.lm.clear_prefix_cache()
+
+    def _commit_weight(self):
+        if tuning.COMMIT_TOP > 0:
+            return 0.0  # applied only to the leading COMMIT_TOP finalists in ranking.py
+        w = tuning.COMMIT_WEIGHT
+        return w if (w and getattr(self.lm, "commit_token_id", None) is not None) else 0.0
 
     def look_up(self, words):
         """Give each word a score or a bound, without a pass: the first
-        token's log-probability is exact for a word of one token, a bound
-        for a longer one."""
+        token's log-probability is exact for a word of one token (unless
+        COMMIT_WEIGHT scores <|commit|> after it), a bound for the rest."""
         t = time.perf_counter()
+        cw = self._commit_weight()
         new = [w for w in words if w not in self.exact and w not in self.bounds]
         if new:
             for w, logp, tokens in zip(new, *self.lm.first_token(new)):
-                (self.exact if tokens == 1 else self.bounds)[w] = logp
+                (self.exact if (tokens == 1 and not cw) else self.bounds)[w] = logp
         self.seconds += time.perf_counter() - t
         self.tighten(words)
 
@@ -37,11 +48,12 @@ class LmScores:
         """Lower the words' bounds by the token prefixes already evaluated, or
         settle them where all are."""
         t = time.perf_counter()
+        cw = self._commit_weight()
         for w in words:
             bound = self.bounds.get(w)
             if bound is None:
                 continue
-            logp, exact = self.lm.partial_score(w)
+            logp, exact = self.lm.partial_score(w, cw) if cw else self.lm.partial_score(w)
             if logp is None:
                 continue
             if exact:
@@ -60,7 +72,8 @@ class LmScores:
     def of(self, words):
         """{word: log P(word | context)}, not remembered; one pass at most."""
         t = time.perf_counter()
-        scores = dict(zip(words, self.lm.score_tree(words))) if words else {}
+        cw = self._commit_weight()
+        scores = dict(zip(words, self.lm.score_tree(words, cw) if cw else self.lm.score_tree(words))) if words else {}
         self.seconds += time.perf_counter() - t
         return scores
 
@@ -73,7 +86,8 @@ class LmScores:
     def prefixes(self, word):
         """The token prefixes a pass must evaluate to score `word`."""
         ids = self.lm.encode_cand(word)
-        return {tuple(ids[:d]) for d in range(1, len(ids))}
+        end = len(ids) + (1 if self._commit_weight() else 0)
+        return {tuple(ids[:d]) for d in range(1, end)}
 
     def evaluated(self, prefix):
         return prefix in self.lm._prefix_lp
@@ -115,3 +129,25 @@ class LmScores:
                 self._right[w, right] = logp - word_logp
         self.seconds += time.perf_counter() - t
         return [self._right[w, right] for w in words]
+
+    def commit_logps(self, words):
+        """log P(<|commit|> | context + word) for each of `words`, evaluated in
+        one tree pass over their full token sequences."""
+        cid = getattr(self.lm, "commit_token_id", None)
+        if cid is None:
+            return [0.0 for _ in words]
+        t = time.perf_counter()
+        lm = self.lm
+        new = [w for w in dict.fromkeys(words) if w not in self._commit]
+        if new and lm.has_tree_kernel():
+            ids = {w: tuple(lm.encode_cand(w)) for w in new}
+            seqs = [seq for seq in dict.fromkeys(ids.values()) if seq]
+            if seqs:
+                lm._eval_prefixes(seqs)
+            for w, seq in ids.items():
+                self._commit[w] = float(lm._prefix_lp[seq][cid]) if seq else float(lm._last_lp_np[cid])
+        elif new:
+            for w, total, raw in zip(new, lm.score_tree(new, 1.0), lm.score_tree(new)):
+                self._commit[w] = total - raw
+        self.seconds += time.perf_counter() - t
+        return [self._commit[w] for w in words]

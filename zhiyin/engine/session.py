@@ -60,6 +60,23 @@ class Session:
         its `pieces` (the lexicon words it is made of) are learned. With
         `symbols`, the Zhuyin it was typed as, the choice is recorded too, so
         it ranks first for them next time."""
+        if word.isascii() and not ENGLISH_WORD.fullmatch(word):
+            old_prev = self.prev
+            # Privacy & precision: never save multi-word/path/CLI strings in
+            # personal.uni or personal.picks (which sync in model.json), and
+            # only count mixed-case/alphanumeric proper terms (looks_like_term)
+            # from space-separated phrases (never fragments of utf-8 / paths).
+            words = (
+                [m.group() for m in ENGLISH_WORD.finditer(word) if looks_like_term(m.group())]
+                if " " in word and not any(ch in word for ch in "/.")
+                else []
+            )
+            english = tuple(w for w in words if self._learn_typed(w))
+            self.prev = None
+            self.history.append(HistoryEntry(word, old_prev, [], english, None, time.monotonic()))
+            self._commits += 1
+            self._append(word)
+            return
         learned = []
         english = (word,) if ENGLISH_WORD.fullmatch(word) and self._learn_typed(word) else ()
         for piece in pieces:

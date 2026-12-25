@@ -46,7 +46,7 @@ PYTHON_URL="https://github.com/astral-sh/python-build-standalone/releases/downlo
 PYTHON_SHA256="141b69743c3d14686cce46e5264152f8f906ae31d41b2d8e2987542606ce24c9"
 
 # The LM folder tools/quantize_mlx.py writes (engine.MLX_MODEL).
-MLX_MODEL_NAME=qwen3-0.6b-base-mlx-4bit
+MLX_MODEL_NAME=zhiyin-1-motif-0.1b-mlx-8bit
 
 die() { echo "build_app.sh: $*" >&2; exit 1; }
 
@@ -75,8 +75,6 @@ done
   || die "data/mcbopomofo/LICENSE.txt is missing (the lexicon's MIT license must ship with it): run tools/fetch_data.sh"
 [ -f "$ROOT/data/models/$MLX_MODEL_NAME/config.json" ] \
   || die "data/models/$MLX_MODEL_NAME is missing: run .venv/bin/python tools/quantize_mlx.py"
-[ -f "$ROOT/data/models/$MLX_MODEL_NAME/LICENSE" ] \
-  || die "data/models/$MLX_MODEL_NAME/LICENSE is missing: the model's license must ship with it"
 
 echo "== 知音 $VERSION for macOS $MIN_MACOS+ (arm64) -> $APP"
 rm -rf "$APP"
@@ -100,6 +98,14 @@ plutil -replace CFBundleVersion -string "$VERSION" "$PLIST"
 plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS" "$PLIST"
 plutil -lint "$PLIST" >/dev/null
 swift "$MAC/make_icon.swift" "$RES/icon.tiff"
+for loc in zh-Hant zh_TW en; do
+  mkdir -p "$RES/$loc.lproj"
+  cat > "$RES/$loc.lproj/InfoPlist.strings" <<'STRINGS'
+CFBundleName = "知音";
+CFBundleDisplayName = "知音";
+"org.zhiyin.inputmethod.Zhiyin" = "知音";
+STRINGS
+done
 cp "$HERE/LaunchAgents/org.zhiyin.engine.app.plist" "$HERE/LaunchAgents/org.zhiyin.register.plist" "$RES/"
 plutil -lint "$RES/org.zhiyin.engine.app.plist" "$RES/org.zhiyin.register.plist" >/dev/null
 
@@ -207,6 +213,8 @@ os.remove('$RES/data/corpora/ptt/char3.pkl')
 mkdir -p "$RES/data/models"
 cp -R "$ROOT/data/models/$MLX_MODEL_NAME" "$RES/data/models/"
 rm -f "$RES/data/models/$MLX_MODEL_NAME/README.md"  # mlx_lm's generated card, if any
+# The model's license, always from the repository: a copy beside the weights may be older.
+cp "$HERE/MODEL_LICENSE.txt" "$RES/data/models/$MLX_MODEL_NAME/LICENSE"
 
 # --- Licenses and the uninstaller -------------------------------------------------
 cp "$ROOT/LICENSE" "$RES/LICENSE"

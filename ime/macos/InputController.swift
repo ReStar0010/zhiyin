@@ -17,7 +17,7 @@ private let dachen: [String: String] = [
 ]
 private let tones: Set<String> = ["ˇ", "ˋ", "ˊ", "˙", "ˉ"]
 private let pageSize = 4  // more is more to read
-private let maxSymbols = 40  // past this, ranking a word takes most of a second
+private let maxSymbols = 120  // up to ~38 toned characters in one composition
 private let contextChars = 200  // text before the cursor sent; CLIENT_CONTEXT_CHARS in zhiyin/engine/tuning.py
 private let shiftDigits = Array("!@#$%^&*(".prefix(pageSize)).map(String.init)
 

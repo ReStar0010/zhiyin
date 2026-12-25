@@ -275,7 +275,7 @@ of run, without moving the personal files. With sync on, both use the same
 file in the shared folder.
 
 The installed app loads the LM already quantized, from
-`data/models/qwen3-0.6b-base-mlx-4bit/` (`engine.MLX_MODEL`), with no network.
+`data/models/zhiyin-1-motif-0.1b-mlx-8bit/` (`engine.MLX_MODEL`), with no network.
 From a checkout, `engine.load_lm` uses that folder too when it exists, and
 otherwise the Hugging Face cache, quantizing at load as before. It is made by
 

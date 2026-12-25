@@ -5,6 +5,7 @@ import math
 from char_ngram import toneless
 
 from . import tuning
+from .english import is_known_english_word, match_english_string
 from .joining import JoinJob, join_by_frequency
 from .zhuyin import KEY_OF, category, has_tone, segmentations
 
@@ -43,10 +44,12 @@ class CandidateSearch:
         self.pieces = {}
         self._add_words()
         spelled_word = 0 in self.costs.values()
+        has_lexicon_word = any(c <= 1 for c in self.costs.values())
+        self._english_phrase = self._add_english_phrases(has_lexicon_word)
         self._add_joins()
-        if engine.swaps:
+        if engine.swaps and not self._english_phrase:
             self._add_swapped()
-        if engine.fusion is not None and not has_tone(symbols):
+        if engine.fusion is not None and not has_tone(symbols) and not (self._english_phrase and len(symbols) >= 8):
             self._add_lattice_texts(engine.fusion)
         self._add_english(spelled_word)
         self._add_copied()
@@ -80,6 +83,8 @@ class CandidateSearch:
 
     def _joined_by_lm(self, splits):
         """{groups: LmJoiner's joins} for the first LM_SPLITS likely splits."""
+        if self._english_phrase and len(self.symbols) >= 6:
+            return {}
         joiner = self.engine.joiner
         if joiner is None or not joiner.lm.has_tree_kernel():
             return {}
@@ -105,6 +110,8 @@ class CandidateSearch:
         down: typed in the wrong order (ㄧㄐ for ㄐㄧ, ㄇ˙ㄣ for ㄇㄣ˙, ㄇㄨ for
         ㄨㄇ)."""
         symbols = self.symbols
+        if len(symbols) > self.lexicon.max_word_symbols():
+            return
         for i in range(len(symbols) - 1):
             if symbols[i] == symbols[i + 1]:
                 continue
@@ -154,6 +161,15 @@ class CandidateSearch:
         pieces = None if self.lexicon.readings_of(text) else self.lexicon.cut(text)
         self._offer(text, 0 if fusion.typing.can_spell(text, self.typed) else 1, pieces)
 
+    def _add_english_phrases(self, has_lexicon_word):
+        """Multi-word English phrases, CLI commands, and hyphen/slash/dot
+        technical strings typed without switching out of Zhuyin."""
+        matched = match_english_string(self.engine, self.symbols, self.splits, has_lexicon_word)
+        for text, cost in matched:
+            if cost < self.costs.get(text, math.inf):
+                self.costs[text] = cost
+        return bool(matched)
+
     def _add_english(self, spelled_word):
         """The same keys read as letters: one of the user's English terms. A
         term of 3+ letters goes first (a Chinese abbreviation rarely spells
@@ -171,7 +187,9 @@ class CandidateSearch:
             self.costs[term] = -1 if len(letters) >= 3 else 0
         elif (
             tuning.ENGLISH_FALLBACK and not spelled_word
-            and len(letters) >= 3 and letters.isalpha() and letters in self.engine.english_dict
+            and len(letters) >= 3 and letters.isalpha()
+            and is_known_english_word(letters, self.engine.english_dict)
+            and letters not in self.costs
         ):
             self.costs[letters] = 0
 

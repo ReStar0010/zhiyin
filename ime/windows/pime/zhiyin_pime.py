@@ -88,7 +88,7 @@ PUNCTUATION = {
 }
 PAGE_SIZE = 4
 SHIFT_DIGITS = "!@#$"[:PAGE_SIZE]
-MAX_SYMBOLS = 40
+MAX_SYMBOLS = 120
 CONNECT_TIMEOUT = 0.2  # fail fast on a stale Windows loopback port
 RANK_TIMEOUT = 0.8
 SETTINGS_PATH = os.path.join(platforms.SUPPORT, "settings.json")

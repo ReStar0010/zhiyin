@@ -41,6 +41,7 @@ def rescue(engine, symbols, ranked):
         (first in lexicon.readings and lexicon.occ.get(first, 0) >= tuning.FUZZY_GATE_OCC)
         or engine.personal.uni.get(first, 0) > 0
         or first in engine.copied.active()
+        or (first.isascii() and any(ch.isalpha() for ch in first))
     ):
         return ranked
     words = _words_near(engine, symbols, exclude=ranked[:4])

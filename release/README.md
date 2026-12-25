@@ -36,14 +36,38 @@ Releases are built on the maintainer's Mac, not in CI.
    PTT tables), then the quantized LM:
 
    ```bash
-   .venv/bin/python tools/quantize_mlx.py
+   .venv/bin/python tools/quantize_mlx.py --device gpu
    ```
 
-   It writes `data/models/qwen3-0.6b-base-mlx-4bit/` on the CPU and checks
-   the saved weights are exactly those the daemon makes when it quantizes at
-   load time. `--verify --device gpu` compares them with the GPU's
-   quantization, which the daemon has used until now (run it when the GPU is
-   free).
+   It writes `data/models/zhiyin-1-motif-0.1b-mlx-8bit/` from the bf16
+   weights of `mtmattqq/Zhiyin-1-Motif-0.1B` and checks the saved weights are
+   exactly those the daemon makes when it quantizes at load time. On the GPU
+   it gives the 8-bit weights the evaluation ran, which the Hugging Face
+   repository also keeps in `mlx-8bit/`; on the CPU (the default, for when
+   the GPU is busy) a few weights round differently.
+
+## Publishing a new model
+
+Only when the LM itself changes. Zhiyin 1 Motif 0.1B is the average of two
+fine-tuning checkpoints of `colab/reranker_01b.py`:
+
+```bash
+.venv/bin/python tools/merge_checkpoints.py STEP3000_HF STEP74000_HF build/motif-bf16 --alpha 0.5
+.venv/bin/python tools/quantize_mlx.py --model build/motif-bf16 --device gpu --force
+```
+
+then llama.cpp's `convert_hf_to_gguf.py build/motif-bf16 --outtype f16
+--outfile data/models/zhiyin-1-motif-0.1b-f16.gguf` and `tools/quantize_gguf.py`,
+which writes `data/models/zhiyin-1-motif-0.1b-q8_0.gguf` from it. The
+converter does not know the pruned vocabulary's hash: force its
+pre-tokenizer to `qwen2` (the vocabulary keeps Qwen's pre-tokenizer
+unchanged), as `export_gguf_variants` in `colab/reranker_01b.py` does.
+`tools/publish_hf.py --bf16-dir build/motif-bf16` uploads the three to
+`mtmattqq/Zhiyin-1-Motif-0.1B` and tags the revision with the release
+(`--source-ref`). When a new model ships, change that release tag in all
+the places that name it as the Corresponding Source:
+`release/MODEL_LICENSE.txt`, `release/THIRD_PARTY_NOTICES.md`, and
+`tools/publish_hf.py`'s `--source-ref` and `--version-note` defaults.
 
 ## Building a release
 
@@ -86,16 +110,17 @@ n-gram loaded.
   loads it for the console user. macOS shows a notification that 知音 added
   a background item. (The app registering its own agent with SMAppService
   answered "not found" for an app in `/Library/Input Methods`.) It clears
-  System Settings' cache of input sources, and last it loads a one-shot job
-  in the user's session, `org.zhiyin.register`
-  (`Contents/Resources/org.zhiyin.register.plist`). Its
-  `Zhiyin --register-later` waits 10 s for the installer to finish, registers
-  and enables 知音 unless the user already has it, and starts the input
-  method, which macOS does not always restart by itself after an update.
-- On macOS 26 enabling an input source only asks: System Settings opens and
-  the user confirms. So the job asks once, and nothing quits System Settings
-  after it. On a first install macOS may still list 知音 only after the user
-  logs out and back in; the installer's last page says both.
+  the user's `com.apple.IntlDataCache*` files, refreshes `TextInputMenuAgent`
+  and `TextInputSwitcher`, and loads a one-shot job in the user's session,
+  `org.zhiyin.register` (`Contents/Resources/org.zhiyin.register.plist`). Its
+  `Zhiyin --register-later` waits for `installd` to finish, clears HIToolbox's
+  `AppleIntlFileCacheModificationDatePasteboard` cache and per-user
+  `IntlDataCache*`, registers 知音 with TIS, restarts the input-menu agents,
+  enables 知音 unless the user already has it, and starts the input method
+  after the helper process exits.
+- On macOS 26 enabling a third-party input source opens System Settings so
+  the user can confirm adding 知音 (or add it under Input Sources -> `+` ->
+  Traditional Chinese, which immediately lists 知音 without a logout).
 - After an update, an app that was already open may still talk to the stopped
   input method and take no input until 知音 is selected again in it (or the
   app is restarted); the last page says that too.
@@ -134,7 +159,7 @@ setup again.
 | `MacOS/Zhiyin`                          | The input method. `--register-later`, `--unregister`, `--run-daemon` run the installer's, the uninstaller's and the login agent's jobs instead, and `--register` the installer's at once, by hand (`ime/macos/Setup.swift`).                            |
 | `Resources/python/`                     | CPython 3.12 and the runtime packages. Started as `python3 -I -B engine/ime/server.py`, with `ZHIYIN_BUNDLED=1`, `ZHIYIN_DATA=Resources/data` and `HF_HUB_OFFLINE=1`.                                                                                   |
 | `Resources/engine/`                     | The checkout's layout: `zhiyin/engine/`, `zhiyin/lm.py`, `zhiyin/char_ngram.py`, `zhiyin/collision_stats.py`, `zhiyin/platforms.py`, `ime/server.py`, `ime/sync.py`, `ime/settings.py`, and the `BUNDLED` mark beside `zhiyin/` (see `engine.BUNDLED`). |
-| `Resources/data/`                       | McBopomofo, the PTT lexicon, counts and n-gram table, `models/qwen3-0.6b-base-mlx-4bit/`.                                                                                                                                                               |
+| `Resources/data/`                       | McBopomofo, the PTT lexicon, counts and n-gram table, `models/zhiyin-1-motif-0.1b-mlx-8bit/`.                                                                                                                                                           |
 | `Resources/org.zhiyin.engine.app.plist` | The login agent, which postinstall copies to `/Library/LaunchAgents/`.                                                                                                                                                                                  |
 | `Resources/org.zhiyin.register.plist`   | The one-shot job postinstall loads to add 知音 to the input sources.                                                                                                                                                                                    |
 
@@ -164,7 +189,7 @@ folder is never touched: with sync on, the learned counts stay there.
 ## Linux & Windows standalone bundles
 
 Linux (`x86_64`, IBus) and Windows (`x64`, PIME / TSF) use the same bundled
-layout as macOS (`python/`, `engine/` with `BUNDLED`, `data/` with the Q4_K_M
+layout as macOS (`python/`, `engine/` with `BUNDLED`, `data/` with the Q8_0
 GGUF model instead of MLX), built with `python-build-standalone` 3.12 and
 pre-compiled `llama-cpp-python` CPU wheels so end users need no compiler or
 Python setup:
@@ -182,7 +207,7 @@ Python setup:
 ### Building Linux & Windows releases on GitHub Actions
 
 1. Pack the public runtime data once from a machine that has `data/` and
-   `data/models/qwen3-0.6b-base-q4_k_m.gguf`:
+   `data/models/zhiyin-1-motif-0.1b-q8_0.gguf`:
    ```bash
    release/pack_data.sh
    ```

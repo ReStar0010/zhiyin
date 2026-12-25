@@ -1,27 +1,28 @@
 #!/usr/bin/env python3
 """Save the LM for MLX already quantized, so the input method loads it as is.
 
-The daemon otherwise loads Qwen/Qwen3-0.6B-Base from the Hugging Face cache
+The daemon otherwise loads mtmattqq/Zhiyin-1-Motif-0.1B from the Hugging Face cache
 (downloading it once) and quantizes it to engine/tuning.py's QUANTIZE_BITS bits on every
 start. This does that once, through the same function
 (lm.load_mlx_model: mlx_lm's load_model, then nn.quantize with group size
 64 and the default predicate, every Linear and Embedding layer), and saves
 the result to engine.MLX_MODEL with mlx_lm's save_model and save_config
-("quantization": {"group_size": 64, "bits": 4} in config.json, so
+("quantization": {"group_size": 64, "bits": 8} in config.json, so
 mlx_lm.load rebuilds the same QuantizedLinear and QuantizedEmbedding
 layers), plus the tokenizer files, generation_config.json and the model's
 LICENSE copied unchanged from the snapshot. engine.load_lm then loads that
 folder, offline; the release ships it (release/build_app.sh).
 
 It runs on the CPU by default (--device gpu to use Metal), so it can run
-beside the input method without taking the GPU. --verify loads the model
-both ways on the chosen device, quantized at load time and from the saved
-folder, and checks that every parameter and layer type is identical and the
-tokenizer encodes alike. Quantizing on the CPU and on the GPU may round a
-few weights differently: `--verify --device gpu` compares the saved folder
-with what the daemon makes on the GPU today.
+beside the input method without taking the GPU. The CPU and the GPU round a
+few weights differently, so releases use --device gpu: from the published
+bf16 weights it gives exactly the 8-bit weights the evaluation ran (the
+Hugging Face repository's mlx-8bit/). --verify loads the model both ways on
+the chosen device, quantized at load time and from the saved folder, and
+checks that every parameter and layer type is identical and the tokenizer
+encodes alike.
 
-The first run downloads the model (about 1.2 GB) if the Hugging Face cache
+The first run downloads the model (about 210 MB) if the Hugging Face cache
 lacks it; nothing else uses the network.
 
 Usage: .venv/bin/python tools/quantize_mlx.py [--model ID_OR_DIR] [--out DIR] [--device cpu|gpu] [--verify] [--force]
@@ -38,7 +39,7 @@ from lm import load_mlx_model  # noqa: E402
 
 GROUP_SIZE = 64  # ContextLM's default, which engine.load_lm keeps
 # Copied unchanged from the snapshot: the tokenizer as lm.Tokenizer loads it, the
-# end-of-text ids, and the model's license (Apache-2.0, shipped with it).
+# end-of-text ids, and the model's license (GPL-3.0-or-later for Zhiyin 1 Motif 0.1B, shipped with it).
 COPIED = (
     "tokenizer.json", "tokenizer_config.json", "vocab.json", "merges.txt",
     "special_tokens_map.json", "added_tokens.json", "generation_config.json", "LICENSE",
@@ -53,10 +54,13 @@ def snapshot(model_id):
     from huggingface_hub.errors import LocalEntryNotFoundError
 
     patterns = ["*.json", "*.safetensors", "*.txt", "LICENSE*"]
+    # Only the root's bf16 checkpoint: fnmatch's * also matches the mlx-8bit/
+    # and gguf/ copies Zhiyin's repository keeps beside it.
+    skipped = ["mlx-8bit/*", "gguf/*"]
     try:
-        return snapshot_download(model_id, allow_patterns=patterns, local_files_only=True)
+        return snapshot_download(model_id, allow_patterns=patterns, ignore_patterns=skipped, local_files_only=True)
     except LocalEntryNotFoundError:
-        return snapshot_download(model_id, allow_patterns=patterns)
+        return snapshot_download(model_id, allow_patterns=patterns, ignore_patterns=skipped)
 
 
 def convert(src, out, bits):
@@ -124,6 +128,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--model", default=eg.LM_ID)
     ap.add_argument("--out", default=eg.MLX_MODEL, help=f"default: {eg.MLX_MODEL}")
+    ap.add_argument("--bits", type=int, default=None, help="quantization bits (default: engine.tuning.QUANTIZE_BITS)")
     ap.add_argument("--device", choices=["cpu", "gpu"], default="cpu")
     ap.add_argument("--verify", action="store_true", help="only compare --out with quantizing at load time")
     ap.add_argument("--force", action="store_true", help="replace --out if it exists")
@@ -131,7 +136,7 @@ def main():
     import mlx.core as mx
 
     mx.set_default_device(mx.cpu if args.device == "cpu" else mx.gpu)
-    bits = eg.tuning.QUANTIZE_BITS
+    bits = args.bits if args.bits is not None else eg.tuning.QUANTIZE_BITS
     if os.path.isdir(args.model):
         src = os.path.abspath(args.model)
         print(f"using local model directory: {src}")

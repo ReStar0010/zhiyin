@@ -1,4 +1,7 @@
+import AppKit
+import ApplicationServices
 import Carbon
+import Darwin
 import Foundation
 
 /// What the release build does besides typing: the command-line modes the
@@ -6,6 +9,16 @@ import Foundation
 /// login agent itself, /Library/LaunchAgents/org.zhiyin.engine.app.plist,
 /// is installed and removed by the package's scripts.
 enum Setup {
+    private static let lsregisterPath =
+        "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+    private static let systemBundlePath = "/Library/Input Methods/Zhiyin.app"
+    private static let intlModDatePasteboard = "AppleIntlFileCacheModificationDatePasteboard"
+
+    private static func log(_ message: String) {
+        print(message)
+        NSLog("知音 setup: %@", message)
+    }
+
     /// The input sources of this bundle (the input method, and its modes if
     /// it had any): those the user has enabled, or with `all` every
     /// registered one.
@@ -21,60 +34,222 @@ enum Setup {
         return Unmanaged<AnyObject>.fromOpaque(raw).takeUnretainedValue()
     }
 
-    /// `Zhiyin --register`: adds 知音 to the user's input sources. If it is
-    /// there already (every update), this does nothing: registering or
-    /// enabling it again gains nothing, and on macOS 26 enabling opens System
-    /// Settings, where the user has to confirm. For the same reason a noErr
-    /// from TISEnableInputSource means only that macOS was asked. A bundle
-    /// macOS has not seen before (a first install) may be listed only after
-    /// the user logs out and in. Returns 0 when 知音 was there or both calls
-    /// answered noErr, 1 otherwise.
+    /// Ensures Launch Services points `bundleID` at this bundle (and, when
+    /// running from `/Library/Input Methods/Zhiyin.app`, unregisters any stale
+    /// build directories so `open -g` and `imklaunchagent` never collide with
+    /// an unsigned checkout build).
+    private static func syncLaunchServices(bundleURL: URL, bundleID: String) {
+        let targetPath = bundleURL.standardizedFileURL.path
+        if targetPath == systemBundlePath {
+            for url in NSWorkspace.shared.urlsForApplications(withBundleIdentifier: bundleID) {
+                let otherPath = url.standardizedFileURL.path
+                if otherPath != targetPath {
+                    _ = run(lsregisterPath, ["-u", otherPath])
+                    log("unregistered stale bundle path from Launch Services: \(otherPath)")
+                }
+            }
+        }
+        if FileManager.default.isExecutableFile(atPath: lsregisterPath) {
+            _ = run(lsregisterPath, ["-f", "-R", "-trusted", targetPath])
+        }
+    }
+
+    /// Clears HIToolbox's pasteboard modification-date cache
+    /// (`AppleIntlFileCacheModificationDatePasteboard` in the user's `pboard`,
+    /// which `loginwindow` on macOS 26 fails to update across user sessions)
+    /// and deletes per-user `com.apple.IntlDataCache*` files before any `TIS*`
+    /// call initializes HIToolbox's in-process table.
+    private static func clearInputSourceCaches(quitKeyboardSettings: Bool) {
+        let uid = String(getuid())
+        if quitKeyboardSettings {
+            let kbRunning = !NSRunningApplication
+                .runningApplications(withBundleIdentifier: "com.apple.Keyboard-Settings.extension")
+                .isEmpty || run("/usr/bin/pgrep", ["-u", uid, "-x", "KeyboardSettings"]) == 0
+            if kbRunning {
+                for app in NSRunningApplication.runningApplications(
+                    withBundleIdentifier: "com.apple.systempreferences"
+                ) {
+                    _ = app.terminate()
+                }
+                for _ in 0..<15 {
+                    if NSRunningApplication
+                        .runningApplications(withBundleIdentifier: "com.apple.systempreferences")
+                        .isEmpty {
+                        break
+                    }
+                    Thread.sleep(forTimeInterval: 0.1)
+                }
+                _ = run("/usr/bin/pkill", ["-u", uid, "-x", "KeyboardSettings"])
+            }
+        }
+
+        var pasteboard: Pasteboard?
+        if PasteboardCreate(intlModDatePasteboard as CFString, &pasteboard) == noErr,
+           let pasteboard = pasteboard {
+            _ = PasteboardClear(pasteboard)
+            _ = PasteboardSynchronize(pasteboard)
+        }
+
+        var buf = [CChar](repeating: 0, count: Int(PATH_MAX))
+        let len = confstr(_CS_DARWIN_USER_CACHE_DIR, &buf, buf.count)
+        guard len > 0 else { return }
+        let cacheDir = String(cString: buf)
+        let fm = FileManager.default
+        let rootURL = URL(fileURLWithPath: cacheDir, isDirectory: true)
+        guard let topEntries = try? fm.contentsOfDirectory(
+            at: rootURL, includingPropertiesForKeys: [.isDirectoryKey], options: []
+        ) else { return }
+
+        var removed = 0
+        for entry in topEntries {
+            if entry.lastPathComponent.hasPrefix("com.apple.IntlDataCache") {
+                if (try? fm.removeItem(at: entry)) != nil { removed += 1 }
+                continue
+            }
+            let isDir = (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            if isDir, let subEntries = try? fm.contentsOfDirectory(
+                at: entry, includingPropertiesForKeys: nil, options: []
+            ) {
+                for sub in subEntries where sub.lastPathComponent.hasPrefix("com.apple.IntlDataCache") {
+                    if (try? fm.removeItem(at: sub)) != nil { removed += 1 }
+                }
+            }
+        }
+        log("refreshed IntlDataCache (removed \(removed) cached files and cleared pasteboard timestamp)")
+    }
+
+    /// Restarts the user's menu-bar input menu, Ctrl-Space switcher and cursor
+    /// indicator (all managed by launchd and relaunched automatically) so they
+    /// load the freshly rebuilt `IntlDataCache.le.kbdx`.
+    private static func restartInputSourceUI() {
+        let uid = String(getuid())
+        for proc in ["TextInputMenuAgent", "TextInputSwitcher", "CursorUIViewService"] {
+            _ = run("/usr/bin/pkill", ["-u", uid, "-x", proc])
+        }
+    }
+
+    /// Waits until `installd` finishes touching and registering the installed
+    /// bundle after `postinstall` returns (without waiting for the user to
+    /// close the `Installer.app` summary window).
+    private static func waitForInstallDaemon(maxSeconds: TimeInterval = 12) {
+        Thread.sleep(forTimeInterval: 3.0)
+        let deadline = Date().addingTimeInterval(maxSeconds)
+        while Date() < deadline {
+            let monitorBusy = run("/usr/bin/pgrep", ["-x", "install_monitor"]) == 0
+            let scriptBusy = run("/usr/bin/pgrep", ["-x", "package_script_service"]) == 0
+            if !monitorBusy && !scriptBusy { break }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+    }
+
+    /// `Zhiyin --register`: refreshes Launch Services and HIToolbox input-source
+    /// caches, registers the bundle with TIS, restarts the input-menu UI
+    /// agents, and enables 知音 if the user does not have it enabled yet.
+    /// On an upgrade where 知音 is already enabled, `TISEnableInputSource` is
+    /// skipped so System Settings does not pop up.
     static func register() -> Int32 {
         let bundle = Bundle.main
         guard let bundleID = bundle.bundleIdentifier else {
-            print("no bundle identifier")
+            log("no bundle identifier")
             return 1
         }
-        // The list, not kTISPropertyInputSourceIsEnabled, which can stay true
-        // for an input source macOS has dropped.
+
+        syncLaunchServices(bundleURL: bundle.bundleURL, bundleID: bundleID)
+        clearInputSourceCaches(quitKeyboardSettings: true)
+
+        var status = TISRegisterInputSource(bundle.bundleURL as CFURL)
+        log("TISRegisterInputSource(\(bundle.bundlePath)): \(status)")
+        var sources = inputSources(bundleID, all: true)
+        if status != noErr || sources.isEmpty {
+            Thread.sleep(forTimeInterval: 2.0)
+            syncLaunchServices(bundleURL: bundle.bundleURL, bundleID: bundleID)
+            clearInputSourceCaches(quitKeyboardSettings: false)
+            status = TISRegisterInputSource(bundle.bundleURL as CFURL)
+            log("TISRegisterInputSource retry(\(bundle.bundlePath)): \(status)")
+            sources = inputSources(bundleID, all: true)
+        }
+
+        // Restart TextInputMenuAgent and TextInputSwitcher *after* TIS has
+        // written the new IntlDataCache.le.kbdx and pasteboard timestamp, so
+        // their in-memory catalog already contains 知音 before the user enables
+        // or switches to it.
+        restartInputSourceUI()
+
         if !inputSources(bundleID, all: false).isEmpty {
-            print("\(bundleID) is already among the input sources")
+            log("\(bundleID) is already among the enabled input sources")
             return 0
         }
-        let status = TISRegisterInputSource(bundle.bundleURL as CFURL)
-        print("TISRegisterInputSource(\(bundle.bundlePath)): \(status)")
-        if status != noErr { return 1 }
-        let sources = inputSources(bundleID, all: true)
-        if sources.isEmpty {
-            print("no input source of \(bundleID) is registered yet: log out and back in")
+        if status != noErr || sources.isEmpty {
+            log("no input source of \(bundleID) is registered yet: opening Keyboard Settings")
+            _ = run("/usr/bin/open", ["x-apple.systempreferences:com.apple.Keyboard-Settings.extension"])
             return 1
         }
+
         var failed = false
         for source in sources {
             let id = property(source, kTISPropertyInputSourceID) as? String ?? "?"
             let capable = property(source, kTISPropertyInputSourceIsEnableCapable) as? Bool ?? false
             if !capable {
-                print("\(id): cannot be enabled on its own")
+                log("\(id): cannot be enabled on its own")
                 continue
             }
             let result = TISEnableInputSource(source)
-            print("TISEnableInputSource(\(id)): \(result)")
+            log("TISEnableInputSource(\(id)): \(result)")
             failed = failed || result != noErr
+        }
+
+        // On macOS 14-15 TISEnableInputSource enables 知音 immediately; on
+        // macOS 26+ it opens System Settings (KeyboardSettings) to ask for
+        // confirmation. If neither happened within 1.5 s, open Keyboard
+        // Settings directly so the user can add 知音 right away.
+        Thread.sleep(forTimeInterval: 1.5)
+        if !inputSources(bundleID, all: false).isEmpty {
+            restartInputSourceUI()
+        } else if NSRunningApplication
+            .runningApplications(withBundleIdentifier: "com.apple.systempreferences")
+            .isEmpty {
+            _ = run("/usr/bin/open", ["x-apple.systempreferences:com.apple.Keyboard-Settings.extension"])
         }
         return failed ? 1 : 0
     }
 
-    /// `Zhiyin --register-later`: the one-shot launchd job postinstall
-    /// starts in the user's login session (org.zhiyin.register). It waits
-    /// for the installer to finish, which registers the app with Launch
-    /// Services only after postinstall, and then does what --register does,
-    /// once: a second TISEnableInputSource would ask the user again. Last,
-    /// it starts the input method, which macOS does not always start again
-    /// by itself after an update stopped it.
+    /// Launches `Zhiyin.app` via Launch Services *after* this `--register-later`
+    /// CLI process exits. Calling `open -g` synchronously while this process is
+    /// still alive fails with `NSOSStatusErrorDomain Code=-600 (procNotFound)`
+    /// because Carbon TIS checked this short-lived CLI process in as the active
+    /// instance of `org.zhiyin.inputmethod.Zhiyin`.
+    private static func startInputMethodAfterExit(bundlePath: String) {
+        let uid = String(getuid())
+        let script = """
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+          /usr/bin/pgrep -u "$2" -x Zhiyin >/dev/null 2>&1 || break
+          sleep 0.2
+        done
+        sleep 0.3
+        /usr/bin/pgrep -u "$2" -x Zhiyin >/dev/null 2>&1 || /usr/bin/open -g "$1"
+        """
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", script, "--", bundlePath, uid]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            log("could not schedule open -g \(bundlePath): \(error.localizedDescription)")
+        }
+    }
+
+    /// `Zhiyin --register-later`: the one-shot launchd job `postinstall`
+    /// starts in the user's login session (`org.zhiyin.register`). Waits for
+    /// `installd` to finish, refreshes input-source caches and registers 知音
+    /// once, then spawns a background starter that launches the IMK server as
+    /// soon as this helper process exits.
     static func registerLater() -> Int32 {
-        Thread.sleep(forTimeInterval: 10)
+        waitForInstallDaemon()
         let status = register()
-        _ = run("/usr/bin/open", ["-g", Bundle.main.bundlePath])
+        startInputMethodAfterExit(bundlePath: Bundle.main.bundlePath)
         return status
     }
 
@@ -87,7 +262,7 @@ enum Setup {
         do {
             try process.run()
         } catch {
-            print("\(path): \(error.localizedDescription)")
+            log("\(path): \(error.localizedDescription)")
             return 1
         }
         process.waitUntilExit()
@@ -95,13 +270,19 @@ enum Setup {
     }
 
     /// `Zhiyin --unregister`, run by release/uninstall.sh as the user:
-    /// disables the input sources.
+    /// disables the input sources and clears the pasteboard timestamp cache.
     static func unregister() -> Int32 {
         if let bundleID = Bundle.main.bundleIdentifier {
             for source in inputSources(bundleID, all: true) {
                 let id = property(source, kTISPropertyInputSourceID) as? String ?? "?"
-                print("TISDisableInputSource(\(id)): \(TISDisableInputSource(source))")
+                log("TISDisableInputSource(\(id)): \(TISDisableInputSource(source))")
             }
+        }
+        var pasteboard: Pasteboard?
+        if PasteboardCreate(intlModDatePasteboard as CFString, &pasteboard) == noErr,
+           let pasteboard = pasteboard {
+            _ = PasteboardClear(pasteboard)
+            _ = PasteboardSynchronize(pasteboard)
         }
         return 0
     }
@@ -112,7 +293,7 @@ enum Setup {
     /// Returns only if that fails.
     static func runDaemon() -> Int32 {
         guard let command = DaemonCommand.current else {
-            print("no daemon command")
+            log("no daemon command")
             return 1
         }
         let argv = [command.executable] + command.arguments + ["--redirect-output"]

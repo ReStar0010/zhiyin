@@ -89,7 +89,22 @@ class LlamaContextLM:
         self._can_pend_space = False
         self._space_logz = 0.0
         self._space_tok_ids = self._find_space_tok_ids()
+        self.commit_token_id = self._find_special_token(b"<|commit|>")
         _open.add(self)
+
+    def _find_special_token(self, raw):
+        """Token ID of an exact special token `raw` (bytes), or None."""
+        try:
+            buf = (ll.llama_token * 8)()
+            n = ll.llama_tokenize(self.vocab, raw, len(raw), buf, 8, False, True)
+            if n != 1:
+                return None
+            tid = int(buf[0])
+            pbuf = ctypes.create_string_buffer(64)
+            m = ll.llama_token_to_piece(self.vocab, tid, pbuf, 64, 0, True)
+            return tid if (m == len(raw) and pbuf.raw[:m] == raw) else None
+        except Exception:
+            return None
 
     def _find_space_tok_ids(self):
         """Token IDs whose vocab piece starts with a single leading ASCII space."""
@@ -356,7 +371,7 @@ class LlamaContextLM:
         s = self.encode_cand(phrase)
         return all(tuple(s[:d]) in self._prefix_lp for d in range(1, len(s)))
 
-    def partial_score(self, phrase):
+    def partial_score(self, phrase, commit_weight=0.0):
         """(log-prob sum over cached prefixes, is_exact) for `phrase` (0 GPU work)."""
         lp0 = self._last_lp_np
         if lp0 is None:
@@ -371,34 +386,45 @@ class LlamaContextLM:
                 sc += float(dist[s[d]])
             else:
                 exact = False
+        if commit_weight and self.commit_token_id is not None:
+            dist = pfx.get(tuple(s))
+            if dist is not None:
+                sc += commit_weight * float(dist[self.commit_token_id])
+            else:
+                exact = False
         return sc, exact
 
-    def score_cached(self, phrases):
+    def score_cached(self, phrases, commit_weight=0.0):
         lp0 = self._last_lp_np
         logz = self._space_logz
+        cid = self.commit_token_id if commit_weight else None
         out = []
         for phrase in phrases:
             s = self.encode_cand(phrase)
             sc = float(lp0[s[0]]) - logz
             for d in range(1, len(s)):
                 sc += float(self._prefix_lp[tuple(s[:d])][s[d]])
+            if cid is not None:
+                sc += commit_weight * float(self._prefix_lp[tuple(s)][cid])
             out.append(sc)
         return out
 
-    def score_tree(self, phrases):
+    def score_tree(self, phrases, commit_weight=0.0):
         if not phrases:
             return []
+        cw = commit_weight if (commit_weight and self.commit_token_id is not None) else 0.0
+        extra = 1 if cw else 0
         needed, seen = [], set()
         for phrase in phrases:
             s = self.encode_cand(phrase)
-            for d in range(1, len(s)):
+            for d in range(1, len(s) + extra):
                 p = tuple(s[:d])
                 if p not in seen:
                     seen.add(p)
                     needed.append(p)
         if needed:
             self._eval_prefixes(needed)
-        return self.score_cached(phrases)
+        return self.score_cached(phrases, commit_weight=cw)
 
     score = score_tree
 
