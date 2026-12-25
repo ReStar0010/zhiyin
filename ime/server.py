@@ -13,7 +13,7 @@ One JSON object per line in each direction:
                                  "log" to ime_log.jsonl (when the log is on),
                                  with the last LOG_CONTEXT_CHARS of the text it
                                  was ranked after and the previous word
-  {"op": "commit_text", "text": "，"}  -> {"ok": true}   context only
+  {"op": "commit_text", "text": "，", "context": ... | null}  -> {"ok": true}   context only
   {"op": "commit_english", "word": "Rust", "context": ...} -> {"ok": true}
       an English word typed outside the candidates; learned as a term
       once seen twice (also from English found in "context")
@@ -377,9 +377,11 @@ class Service:
                     self._save_event.set()
                 return {"ok": True}
             if op == "commit_text":
-                if not valid_word(req.get("text")):
+                # The punctuation menu offers a full-width space, which is not printable in Python.
+                text = req.get("text")
+                if text != "\u3000" and not valid_word(text):
                     return {"ok": False, "error": "bad text"}
-                self.engine.commit_text(req["text"])
+                self.engine.commit_text(text)
                 self._last_ctx = None
                 with self._state_lock:
                     self._ctx_gen += 1
