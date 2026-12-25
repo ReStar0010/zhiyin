@@ -7,14 +7,68 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "ime"), os.path.join(ROOT, "zhiyin")]
 
+import engine.core as eg_core  # noqa: E402
+import engine.lexicon as eg_lexicon  # noqa: E402
 import log_report as lr  # noqa: E402
 
 
+def _write_synthetic_lexicon(lex_dir):
+    os.makedirs(lex_dir, exist_ok=True)
+    with open(os.path.join(lex_dir, "BPMFBase.txt"), "w", encoding="utf-8") as f:
+        f.write(
+            "時 ㄕˊ shi2 g6 big5\n"
+            "間 ㄐㄧㄢ jian1 ru0 big5\n"
+            "測 ㄘㄜˋ ce4 hk4 big5\n"
+            "試 ㄕˋ shi4 g4 big5\n"
+            "這 ㄓㄜˋ zhe4 5k4 big5\n"
+            "個 ㄍㄜ˙ ge5 ek7 big5\n"
+            "字 ㄗˋ zi4 y4 big5\n"
+        )
+    with open(os.path.join(lex_dir, "BPMFMappings.txt"), "w", encoding="utf-8") as f:
+        f.write(
+            "時間 ㄕˊ ㄐㄧㄢ\n"
+            "測試 ㄘㄜˋ ㄕˋ\n"
+            "這個 ㄓㄜˋ ㄍㄜ˙\n"
+        )
+    with open(os.path.join(lex_dir, "phrase.occ"), "w", encoding="utf-8") as f:
+        f.write(
+            "時間 5000\n"
+            "測試 4000\n"
+            "這個 8000\n"
+            "時 3000\n"
+            "間 2500\n"
+            "測 1500\n"
+            "試 2000\n"
+            "這 6000\n"
+            "個 7000\n"
+            "字 3500\n"
+        )
+
+
 class TestLogReportCausal(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        lex_dir = os.path.join(self._tmp.name, "mcbopomofo")
+        _write_synthetic_lexicon(lex_dir)
+        no_modern = os.path.join(self._tmp.name, "no-modern")
+        for patcher in (
+            mock.patch.object(lr.eg, "LEXICON", lex_dir),
+            mock.patch.object(eg_lexicon, "LEXICON", lex_dir),
+            mock.patch.object(eg_lexicon, "MODERN", no_modern),
+            mock.patch.object(eg_core, "MESSAGES", os.devnull + ".none"),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        lr.lexicon_readings.cache_clear()
+        lr.character_initials.cache_clear()
+        self.addCleanup(lr.lexicon_readings.cache_clear)
+        self.addCleanup(lr.character_initials.cache_clear)
     def test_seed_personal_before_enforces_strict_cutoff(self):
         with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8") as f:
             f.write(json.dumps({"ts": 1000, "text": "測試"}, ensure_ascii=False) + "\n")
