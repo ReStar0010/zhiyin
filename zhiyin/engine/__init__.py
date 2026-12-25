@@ -47,7 +47,7 @@ from .english import ENGLISH_WORD, english_terms, english_vocabulary, load_engli
 from .lexicon import is_traditional, load_lexicon
 from .paths import (
     BUNDLED, CONFIG, DATA, DEFAULT_LOG, GGUF_MODEL, LEXICON, LM_ID, MESSAGES, MLX_MODEL, MODERN, NGRAM, OLD_SUPPORT,
-    PERSONAL, ROOT, SUPPORT,
+    PERSONAL, ROOT, SUPPORT, V03_MODELS,
 )
 from .personal import SHARED_FILE, PersonalModel, load_personal
 from .typing_model import align
@@ -56,7 +56,7 @@ from .zhuyin import DACHEN, KEY_OF, TONE_SYMBOLS, category, segmentations
 __all__ = [
     "BUNDLED", "CONFIG", "DACHEN", "DATA", "DEFAULT_LOG", "ENGLISH_WORD", "Engine", "GGUF_MODEL", "KEY_OF", "LEXICON",
     "LM_ID", "MESSAGES", "MLX_MODEL", "MODERN", "NGRAM", "OLD_SUPPORT", "PERSONAL", "PersonalModel", "ROOT",
-    "SHARED_FILE", "SUPPORT", "TONE_SYMBOLS", "align", "category", "english_terms", "english_vocabulary",
+    "SHARED_FILE", "SUPPORT", "TONE_SYMBOLS", "V03_MODELS", "align", "category", "english_terms", "english_vocabulary",
     "evicted_name", "fetch_from_icloud", "forget_shared_file", "gguf_model", "is_traditional", "lm_backend",
     "load_english", "load_lexicon", "load_lm", "load_personal", "log_path", "machine_id", "read_config",
     "remember_shared_file", "segmentations", "storage", "tuning", "write_config",

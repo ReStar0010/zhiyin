@@ -48,6 +48,7 @@ def rank(engine, symbols):
 class Ranking:
     def __init__(self, engine, symbols, costs):
         self.engine = engine  # read only, but for the scores it remembers
+        self.symbols = symbols
         self.costs = costs
         self.occ = engine.lexicon.occ
         self.personal = engine.personal
@@ -73,9 +74,11 @@ class Ranking:
         # How well each word explains the keys, 1 for the best: what the
         # user writes often should not win for keys it is rarely typed as.
         self._fit = {}
+        self._keys_logps = {}
         if self.fusion is not None:
             self._right = self.fusion.right_text(engine.after)
             keys_logps = self.fusion.keys_logps(self.scored, costs, symbols)
+            self._keys_logps = keys_logps
             best = max(keys_logps.values(), default=0.0)
             self._fit = {w: math.exp(logp - best) for w, logp in keys_logps.items()}
             self._adjust = self.fusion.adjustments(self.scored, keys_logps, self._right, self.scores)
@@ -110,6 +113,13 @@ class Ranking:
         if logp is None:
             return (-self.costs[word], 0, uni, frequency)
         lm_weight, uni_weight, bi_weight = self.engine.weights
+        if tuning.V03_RANKING and getattr(self.engine, "v03", None) and self.engine.v03.ready:
+            # In v0.3, apply bounded log-scale piece-level personal/recent/screen
+            # bonuses directly in nats (zero linear-probability scale mismatch,
+            # strictly monotone-increasing for exact deletion monotonicity).
+            personal_nats = self.engine.v03.personal_log_bonus(self, word)
+            bonus = tuning.PICK_BONUS * math.log1p(self._picked[word]) if word in self._picked else 0.0
+            return (-self.costs[word], 1, logp + personal_nats + bonus, frequency)
         # How much the user, and the text on the screen, uses the word.
         use = uni_weight * uni / self._total if self._total else 0.0
         if self._prev_count:
@@ -180,6 +190,11 @@ class Ranking:
             and getattr(self.scores.lm, "commit_token_id", None) is not None
         ):
             ranked = self._commit_boundary(ranked, by_bounds)
+        if not right and tuning.V03_RANKING and getattr(self.engine, "v03", None) and self.engine.v03.ready:
+            ranked = self.engine.v03.rerank(
+                self, ranked, self.symbols,
+                copy_scores=getattr(self.engine, "_last_copy_scores", None),
+            )
         return ranked
 
     def _score_page(self, ranked, page):

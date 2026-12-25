@@ -24,7 +24,7 @@ install)
     <name>org.freedesktop.IBus.Zhiyin</name>
     <description>知音</description>
     <exec>/usr/bin/env python3 $here/ibus_zhiyin.py --ibus</exec>
-    <version>0.1</version>
+    <version>0.3.0</version>
     <author>zhiyin</author>
     <license>MIT</license>
     <homepage>https://github.com/mtmatt/zhiyin</homepage>
@@ -40,6 +40,7 @@ install)
             <description>知音：每個字只打第一個注音，依前後文排序</description>
             <rank>0</rank>
             <symbol>知</symbol>
+            <icon>$here/zhiyin.png</icon>
         </engine>
     </engines>
 </component>

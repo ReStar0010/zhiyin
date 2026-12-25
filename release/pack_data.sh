@@ -6,6 +6,7 @@
 #   data/mcbopomofo/{BPMFBase.txt,BPMFMappings.txt,phrase.occ,LICENSE.txt}
 #   data/corpora/ptt/{lexicon.txt,counts.occ,char3.pkl}
 #   data/models/zhiyin-1-motif-0.1b-q8_0.gguf
+#   data/models/v03/{a0829_monotone_lgbm.txt,a0572_dirichlet_channel.npz}
 #   release/MODEL_LICENSE.txt -> data/models/LICENSE
 #
 # Never includes data/personal/.
@@ -29,6 +30,8 @@ FILES=(
   data/corpora/ptt/counts.occ
   data/corpora/ptt/char3.pkl
   data/models/zhiyin-1-motif-0.1b-q8_0.gguf
+  data/models/v03/a0829_monotone_lgbm.txt
+  data/models/v03/a0572_dirichlet_channel.npz
 )
 
 for f in "${FILES[@]}"; do
@@ -40,7 +43,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 for f in "${FILES[@]}"; do
   mkdir -p "$(dirname "$WORK/$f")"
-  cp "$ROOT/$f" "$WORK/$f"
+  install -m 0644 "$ROOT/$f" "$WORK/$f"
 done
 cp "$HERE/MODEL_LICENSE.txt" "$WORK/data/models/LICENSE"
 

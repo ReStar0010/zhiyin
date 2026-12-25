@@ -37,6 +37,7 @@
 - **詞庫外的說法**：詞庫沒有的詞（例如「這個字」）會自動用多個詞組合。不打聲調時，還會用 PTT 字 n-gram 讀出按鍵最通順的幾種字串，補上詞庫和組詞找不到的說法。
 - **按反了也找得到**：相鄰兩個鍵按反了（例如把 ㄐㄧ 打成 ㄧㄐ、把 ㄇㄣ˙ 打成 ㄇ˙ㄣ），排在完全符合的候選之後。
 - **不用切換就能打英文**：按鍵剛好拼出英文句子、指令或技術字串時，它們也會出現在候選裡，例如 `i dont know` → `I don't know`、`git commit -m`、`utf-8`、`llama.cpp`。你自己夾在中文裡寫過的英文術語（例如 `rust`、`kernel`）也會。Shift＋字母則直接開始一個英文字（例如 `Rust`、`DMA`），直到空白、標點或 Enter 為止。
+- **標點符號選字（macOS）**：預設關閉，按標點鍵直接輸入；在輸入法選單打開「標點符號選字」後，按標點鍵（含 Shift＋9、Shift＋0 的 `（`、`）`）會列出內建的繁體中文標點與名稱（每組最多九個，例如 Shift＋逗號有 `，`、`、`、全形空格、`《`、`〈`、`＜`，Shift＋句號有 `。`、`⋯⋯` 等）。按 Enter 先確認標點，再按一次才送給 app，在聊天視窗打完標點多按一次 Enter 不會把訊息送出。可用 Tab／方向鍵、滑鼠或上排數字鍵選取（「用數字鍵選標點」預設開啟，關掉後上排數字鍵直接開始下一個注音詞）；繼續打字會先收下目前標點，Esc、Backspace 或 Fn＋Delete 則取消（見 [ime/README.md](ime/README.md#punctuation-candidates-on-macos)）。
 
 完整的按鍵和設定見 [ime/README.md](ime/README.md#keys)，排序的公式見 [docs/development.md](docs/development.md#排序)。
 

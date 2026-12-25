@@ -7,7 +7,7 @@
 #   engine\zhiyin\              engine\, lm.py, llama_lm.py, collision_stats.py,
 #                               char_ngram.py, platforms.py
 #   engine\ime\                 server.py, sync.py, settings.py,
-#                               windows\pime\{zhiyin_pime.py,ime.json}
+#                               windows\pime\{zhiyin_pime.py,ime.json,zhiyin.ico}
 #   engine\BUNDLED              marks a bundled run (user data -> %LOCALAPPDATA%\Zhiyin)
 #   data\                       McBopomofo lexicon, PTT n-gram table, Qwen3-0.6B GGUF
 #   install.bat / install.ps1   double-click installer (installs to C:\Program Files\Zhiyin)
@@ -48,7 +48,9 @@ $DataFiles = @(
     "mcbopomofo\phrase.occ",
     "corpora\ptt\lexicon.txt",
     "corpora\ptt\counts.occ",
-    "corpora\ptt\char3.pkl"
+    "corpora\ptt\char3.pkl",
+    "models\v03\a0829_monotone_lgbm.txt",
+    "models\v03\a0572_dirichlet_channel.npz"
 )
 foreach ($f in $DataFiles) {
     if (-not (Test-Path (Join-Path $Root "data\$f"))) {
@@ -134,7 +136,7 @@ try {
     foreach ($f in @("server.py", "sync.py", "settings.py")) {
         Copy-Item (Join-Path $Root "ime\$f") (Join-Path $Engine "ime\$f")
     }
-    foreach ($f in @("zhiyin_pime.py", "ime.json")) {
+    foreach ($f in @("zhiyin_pime.py", "ime.json", "zhiyin.ico")) {
         Copy-Item (Join-Path $Root "ime\windows\pime\$f") (Join-Path $Engine "ime\windows\pime\$f")
     }
     Set-Content -Path (Join-Path $Engine "BUNDLED") -Value "Zhiyin $Version" -Encoding UTF8 -NoNewline
@@ -211,6 +213,7 @@ $pimeDest = Join-Path $pime "python\input_methods\zhiyin"
 New-Item -ItemType Directory -Force -Path $pimeDest | Out-Null
 Copy-Item -Force (Join-Path $InstallDir "engine\ime\windows\pime\ime.json") $pimeDest
 Copy-Item -Force (Join-Path $InstallDir "engine\ime\windows\pime\zhiyin_pime.py") $pimeDest
+Copy-Item -Force (Join-Path $InstallDir "engine\ime\windows\pime\zhiyin.ico") $pimeDest
 Set-Content -Path (Join-Path $pimeDest "repo_path.txt") -Value (Join-Path $InstallDir "engine") -Encoding UTF8 -NoNewline
 
 Write-Output "== 設定登入自動啟動並啟動背景排序引擎"
@@ -301,6 +304,10 @@ import engine, llama_lm, llama_cpp
 assert engine.BUNDLED and os.path.samefile(engine.DATA, r'$Stage\data'), engine.DATA
 assert engine.PERSONAL.startswith(r'$SmokeLocal'), engine.PERSONAL
 assert os.path.isfile(engine.GGUF_MODEL) and os.path.isfile(engine.NGRAM)
+from engine.v03_ranker import PureNumpyLGBM
+assert os.path.isfile(os.path.join(engine.V03_MODELS, 'a0829_monotone_lgbm.txt'))
+assert os.path.isfile(os.path.join(engine.V03_MODELS, 'a0572_dirichlet_channel.npz'))
+assert PureNumpyLGBM(os.path.join(engine.V03_MODELS, 'a0829_monotone_lgbm.txt')).num_features == 20
 assert hasattr(llama_cpp.llama_context_default_params(), 'kv_unified')
 print('smoke test OK:', engine.DATA, '| llama-cpp-python', llama_cpp.__version__)
 "@

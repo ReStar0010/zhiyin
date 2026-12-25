@@ -53,6 +53,23 @@ class CandidateSearch:
             self._add_lattice_texts(engine.fusion)
         self._add_english(spelled_word)
         self._add_copied()
+        self._add_v03_copy_spans()
+
+    def _add_v03_copy_spans(self):
+        v03 = getattr(self.engine, "v03", None)
+        if not tuning.V03_RANKING or v03 is None or not v03.ready:
+            self.engine._last_copy_scores = {}
+            return
+        matched = v03.copy_matches(self.engine, self.splits)
+        fusion = self.engine.fusion
+        verified = {}
+        for span, sc in matched.items():
+            if fusion is not None and not fusion.typing.can_spell(span, self.typed):
+                continue
+            verified[span] = sc
+            pieces = None if span in self.lexicon.readings else self.lexicon.cut(span)
+            self._offer(span, 0, pieces)
+        self.engine._last_copy_scores = verified
 
     def _offer(self, word, cost, pieces=None):
         if cost < self.costs.get(word, math.inf):

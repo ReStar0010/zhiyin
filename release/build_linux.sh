@@ -7,7 +7,8 @@
 #   python/                    CPython 3.12 (python-build-standalone) + llama-cpp-python
 #   engine/zhiyin/             engine/, lm.py, llama_lm.py, collision_stats.py,
 #                              char_ngram.py, platforms.py
-#   engine/ime/                server.py, sync.py, settings.py, linux/ibus/ibus_zhiyin.py
+#   engine/ime/                server.py, sync.py, settings.py, linux/ibus/ibus_zhiyin.py,
+#                              linux/ibus/zhiyin.png
 #   engine/BUNDLED             marks a bundled run (user data -> ~/.local/share/zhiyin)
 #   data/                      McBopomofo lexicon, PTT n-gram table, Qwen3-0.6B GGUF
 #   install.sh / uninstall.sh  one-command installer & uninstaller (installs to /opt/zhiyin)
@@ -66,6 +67,8 @@ DATA_FILES=(
   corpora/ptt/lexicon.txt
   corpora/ptt/counts.occ
   corpora/ptt/char3.pkl
+  models/v03/a0829_monotone_lgbm.txt
+  models/v03/a0572_dirichlet_channel.npz
 )
 for f in "${DATA_FILES[@]}"; do
   [ -f "$ROOT/data/$f" ] || die "data/$f is missing: run tools/fetch_data.sh"
@@ -129,7 +132,7 @@ cp "$ROOT"/zhiyin/engine/*.py "$ENGINE/zhiyin/engine/"
 for f in server.py sync.py settings.py; do
   cp "$ROOT/ime/$f" "$ENGINE/ime/"
 done
-cp "$ROOT/ime/linux/ibus/ibus_zhiyin.py" "$ENGINE/ime/linux/ibus/"
+cp "$ROOT/ime/linux/ibus/ibus_zhiyin.py" "$ROOT/ime/linux/ibus/zhiyin.png" "$ENGINE/ime/linux/ibus/"
 chmod 755 "$ENGINE/ime/linux/ibus/ibus_zhiyin.py"
 echo "Zhiyin $VERSION" > "$ENGINE/BUNDLED"
 
@@ -140,7 +143,7 @@ echo "Zhiyin $VERSION" > "$ENGINE/BUNDLED"
 # --- Data & Licenses -------------------------------------------------------
 for f in "${DATA_FILES[@]}"; do
   mkdir -p "$(dirname "$STAGE/data/$f")"
-  cp "$ROOT/data/$f" "$STAGE/data/$f"
+  install -m 0644 "$ROOT/data/$f" "$STAGE/data/$f"
 done
 mkdir -p "$STAGE/data/models"
 cp "$ROOT/data/models/$GGUF_NAME" "$STAGE/data/models/$GGUF_NAME"
@@ -186,7 +189,7 @@ sudo cp -a "$SRC/python" "$SRC/engine" "$SRC/data" "$SRC/LICENSE" "$SRC/THIRD_PA
 sudo chmod 755 "$DEST/uninstall.sh" "$DEST/engine/ime/linux/ibus/ibus_zhiyin.py"
 
 echo "== 註冊 IBus 輸入法 ($XML)"
-VERSION="$(awk '{print $2}' "$DEST/engine/BUNDLED" 2>/dev/null || echo 0.1)"
+VERSION="$(awk '{print $2}' "$DEST/engine/BUNDLED" 2>/dev/null || echo 0.3.0)"
 TMP=$(mktemp)
 cat > "$TMP" <<XML_EOF
 <?xml version="1.0" encoding="utf-8"?>
@@ -210,6 +213,7 @@ cat > "$TMP" <<XML_EOF
             <description>知音：每個字只打第一個注音，依前後文排序</description>
             <rank>0</rank>
             <symbol>知</symbol>
+            <icon>$DEST/engine/ime/linux/ibus/zhiyin.png</icon>
         </engine>
     </engines>
 </component>
@@ -300,6 +304,10 @@ import engine, llama_lm, llama_cpp
 assert engine.BUNDLED and os.path.samefile(engine.DATA, '$STAGE/data'), engine.DATA
 assert engine.PERSONAL.startswith('$SMOKE_HOME/'), engine.PERSONAL
 assert os.path.isfile(engine.GGUF_MODEL) and os.path.isfile(engine.NGRAM)
+from engine.v03_ranker import PureNumpyLGBM
+assert os.path.isfile(os.path.join(engine.V03_MODELS, 'a0829_monotone_lgbm.txt'))
+assert os.path.isfile(os.path.join(engine.V03_MODELS, 'a0572_dirichlet_channel.npz'))
+assert PureNumpyLGBM(os.path.join(engine.V03_MODELS, 'a0829_monotone_lgbm.txt')).num_features == 20
 assert hasattr(llama_cpp.llama_context_default_params(), 'kv_unified')
 print('smoke test OK:', engine.DATA, '| llama-cpp-python', llama_cpp.__version__)
 "

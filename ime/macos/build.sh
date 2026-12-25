@@ -27,6 +27,7 @@ plutil -replace CFBundleVersion -string "$(date +%Y%m%d%H%M%S)" "$APP/Contents/I
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
 swift "$HERE/make_icon.swift" "$APP/Contents/Resources/icon.tiff"
+swift "$HERE/make_app_icon.swift" "$APP/Contents/Resources/AppIcon.icns"
 for loc in zh-Hant zh_TW en; do
   mkdir -p "$APP/Contents/Resources/$loc.lproj"
   cat > "$APP/Contents/Resources/$loc.lproj/InfoPlist.strings" <<'STRINGS'

@@ -40,6 +40,7 @@ LM_ID = "mtmattqq/Zhiyin-1-Motif-0.1B"
 # tools/quantize_mlx.py (weights identical to quantizing at load time); the
 # release ships it, so the installed app never reaches the network.
 MLX_MODEL = os.path.join(DATA, "models", "zhiyin-1-motif-0.1b-mlx-8bit")
+V03_MODELS = os.path.join(DATA, "models", "v03")
 SUPPORT = platforms.SUPPORT
 # Where SUPPORT was before the input method was renamed 知音 (config.adopt_old_support).
 OLD_SUPPORT = platforms.OLD_SUPPORT

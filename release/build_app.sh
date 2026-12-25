@@ -15,10 +15,12 @@
 #   Contents/Resources/engine/         zhiyin/engine/ and the modules it
 #                                      imports, ime/server.py, sync.py,
 #                                      settings.py, and the BUNDLED mark
-#   Contents/Resources/data/           the lexicons, the PTT n-gram table and
-#                                      the LM already quantized (MLX)
+#   Contents/Resources/data/           the lexicons, the PTT n-gram table,
+#                                      the LM already quantized (MLX), and
+#                                      the v0.3 ranking models
 #   Contents/Resources/                LICENSE, THIRD_PARTY_NOTICES.md,
-#                                      uninstall.sh, icon.tiff
+#                                      uninstall.sh, icon.tiff (menu bar),
+#                                      AppIcon.icns (Finder, installer)
 #
 # Never data/personal/: the build fails if anything of it is found inside.
 #
@@ -67,6 +69,8 @@ DATA_FILES=(
   corpora/ptt/lexicon.txt
   corpora/ptt/counts.occ
   corpora/ptt/char3.pkl
+  models/v03/a0829_monotone_lgbm.txt
+  models/v03/a0572_dirichlet_channel.npz
 )
 for f in "${DATA_FILES[@]}"; do
   [ -f "$ROOT/data/$f" ] || die "data/$f is missing: run tools/fetch_data.sh"
@@ -98,6 +102,7 @@ plutil -replace CFBundleVersion -string "$VERSION" "$PLIST"
 plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS" "$PLIST"
 plutil -lint "$PLIST" >/dev/null
 swift "$MAC/make_icon.swift" "$RES/icon.tiff"
+swift "$MAC/make_app_icon.swift" "$RES/AppIcon.icns"
 for loc in zh-Hant zh_TW en; do
   mkdir -p "$RES/$loc.lproj"
   cat > "$RES/$loc.lproj/InfoPlist.strings" <<'STRINGS'
@@ -199,7 +204,7 @@ echo "Zhiyin $VERSION" > "$ENGINE/BUNDLED"
 # --- Data ----------------------------------------------------------------------
 for f in "${DATA_FILES[@]}"; do
   mkdir -p "$(dirname "$RES/data/$f")"
-  cp "$ROOT/data/$f" "$RES/data/$f"
+  install -m 0644 "$ROOT/data/$f" "$RES/data/$f"
 done
 # The n-gram table packed, instead of the pickle: a tenth of the memory, and
 # the app unpickles nothing.
@@ -263,6 +268,10 @@ assert engine.BUNDLED and engine.DATA == '$RES/data', engine.DATA
 assert engine.PERSONAL.startswith('$SMOKE_HOME/'), engine.PERSONAL
 assert engine.log_path() is None
 assert os.path.isdir(engine.MLX_MODEL) and char_ngram.table_file(engine.NGRAM)
+from engine.v03_ranker import PureNumpyLGBM
+assert os.path.isfile(os.path.join(engine.V03_MODELS, 'a0829_monotone_lgbm.txt'))
+assert os.path.isfile(os.path.join(engine.V03_MODELS, 'a0572_dirichlet_channel.npz'))
+assert PureNumpyLGBM(os.path.join(engine.V03_MODELS, 'a0829_monotone_lgbm.txt')).num_features == 20
 print('smoke test: engine', engine.DATA, '| mlx', mlx.core.__version__)
 "
 env -i HOME="$SMOKE_HOME" "$PY" -I -B -c "

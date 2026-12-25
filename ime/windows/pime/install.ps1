@@ -26,6 +26,7 @@ if ($Action -eq "install") {
     New-Item -ItemType Directory -Force -Path $dest | Out-Null
     Copy-Item -Force (Join-Path $PSScriptRoot "ime.json") $dest
     Copy-Item -Force (Join-Path $PSScriptRoot "zhiyin_pime.py") $dest
+    Copy-Item -Force (Join-Path $PSScriptRoot "zhiyin.ico") $dest
     Set-Content -Path (Join-Path $dest "repo_path.txt") -Value $repo -Encoding UTF8 -NoNewline
     Write-Output "Installed 知音 into $dest"
     Write-Output "Restart PIME (or sign out and back in), then add 知音 (Zhiyin) in Windows language settings."

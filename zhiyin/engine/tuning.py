@@ -348,3 +348,7 @@ RIGHT_NGRAM_CHARS = 2
 RIGHT_LM_TOP = 8
 RIGHT_LM_WEIGHT = 1.0
 RIGHT_LM_CHARS = 4
+
+# v0.3 learned monotonic ranking head (A0829 local MLX NDCG@4 + A0615 verified + A0572 + piece-level personal features)
+V03_RANKING = True
+V03_RERANK_TOP = 8

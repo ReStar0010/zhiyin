@@ -12,6 +12,7 @@ from .on_screen import OnScreenWords
 from .paths import LM_ID, MESSAGES
 from .precompute import Precomputer
 from .session import Session
+from .v03_ranker import V03Ranker
 
 
 class Engine:
@@ -45,6 +46,8 @@ class Engine:
         self.session = Session(self.lexicon, personal, self._context_changed)
         self.copied = CopiedWords(self.lexicon)
         self.on_screen = OnScreenWords(self.lexicon.segment)
+        self.v03 = V03Ranker(self.lexicon)
+        self._last_copy_scores = {}
         self.english = load_english(MESSAGES)  # {lowercase: form} the user's terms
         self.english_dict = load_english_dict()
         self.pieces = {}  # candidate of the latest ranking -> the words it joins
@@ -108,6 +111,7 @@ class Engine:
         """The text above the text field now being typed in ("": none, or
         unknown), whose words rank higher for a while (on_screen.py)."""
         self.on_screen.set_text(text)
+        self.v03.set_screen_text(text)
 
     def precompute_after_context(self, k=16):
         return self._precomputer.after_context(k) if self.lm else 0

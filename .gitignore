@@ -1,8 +1,15 @@
 # Personal data: messages, personal counts, typing logs. Never commit.
-data/personal/
+/data/personal/
 
-# Downloaded third-party data (see tools/fetch_data.sh)
-data/
+# Downloaded third-party data and large model weights (see tools/fetch_data.sh);
+# only the small v0.3 ranking parameters under data/models/v03/ are tracked.
+/data/*
+!/data/models/
+/data/models/*
+!/data/models/v03/
+/data/models/v03/*
+!/data/models/v03/a0829_monotone_lgbm.txt
+!/data/models/v03/a0572_dirichlet_channel.npz
 
 # Evaluation outputs (some quote personal messages) and jobs' progress
 # files (results/progress/)

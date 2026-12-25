@@ -556,12 +556,13 @@ def main():
     else:  # run by hand, for testing: register the component ourselves
         component = IBus.Component(
             name="org.freedesktop.IBus.Zhiyin", description="知音",
-            version="0.1", license="MIT", author="zhiyin",
+            version="0.3.0", license="MIT", author="zhiyin",
             homepage="https://github.com/mtmatt/zhiyin", textdomain="zhiyin",
         )
         component.add_engine(IBus.EngineDesc(
             name="zhiyin", longname="知音", description="知音",
-            language="zh_TW", license="MIT", author="zhiyin", icon="", layout="us",
+            language="zh_TW", license="MIT", author="zhiyin", layout="us",
+            icon=os.path.join(os.path.dirname(os.path.abspath(__file__)), "zhiyin.png"),
         ))
         bus.register_component(component)
     GLib.MainLoop().run()
