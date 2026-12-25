@@ -372,7 +372,7 @@ final class ZhiyinInputController: IMKInputController {
         }
 
         if let marks = pendingMark?.choices {
-            if !flags.contains(.shift), let digit = Int(chars), digit > 0,
+            if flags.isDisjoint(with: [.shift, .numericPad]), let digit = Int(chars), digit > 0,
                digit <= marks.count, Settings.numberPicksMark {
                 selected = digit - 1
                 finishMark()
@@ -382,20 +382,22 @@ final class ZhiyinInputController: IMKInputController {
             case Key.returnKey, Key.enter:
                 finishMark()
                 return true
-            case Key.escape, Key.delete:
+            case Key.escape, Key.delete, Key.forwardDelete:
                 cancel(client)
                 return true
             case Key.tab, Key.up, Key.down, Key.left, Key.right:
+                guard event.keyCode == Key.tab || !flags.contains(.shift) else { break }
                 let back = event.keyCode == Key.up || event.keyCode == Key.left
                     || (event.keyCode == Key.tab && flags.contains(.shift))
                 selected = (selected + (back ? -1 : 1) + marks.count) % marks.count
                 showMarks()
                 return true
             default:
-                // Continue typing normally, including another mark (Shift+1 is ！).
-                finishMark()
-                appBehind = true
+                break
             }
+            // Continue typing normally, including another mark (Shift+1 is ！).
+            finishMark()
+            appBehind = true
         }
 
         if let word = english {
@@ -433,7 +435,7 @@ final class ZhiyinInputController: IMKInputController {
                 commit(.highlighted, client: client, strict: false)
                 appBehind = true
             }
-            if appBehind { forgetContext() } else { readContext(client) }
+            prepareContext(client, appBehind: appBehind)
             englishCase = 0
             markEnglish(chars, client: client)
             return true
@@ -501,9 +503,13 @@ final class ZhiyinInputController: IMKInputController {
         }
 
         if let mark = Punctuation.primary[chars] {
-            if composing { commit(.highlighted, client: client, strict: false) }
+            if composing {
+                commit(.highlighted, client: client, strict: false)
+                appBehind = true
+            }
             if Settings.punctuationCandidates {
                 endFlash()
+                prepareContext(client, appBehind: appBehind)
                 pendingMark = (Punctuation.candidates(for: mark), client)
                 selected = 0
                 showMarks()
@@ -520,7 +526,7 @@ final class ZhiyinInputController: IMKInputController {
             if !composing {
                 if tones.contains(symbol) { return false }  // a lone space or 3/4/6/7
                 endFlash()
-                if appBehind { forgetContext() } else { readContext(client) }
+                prepareContext(client, appBehind: appBehind)
                 keys = []
             }
             // A tone ends a syllable: there is none before the first symbol.
@@ -623,13 +629,14 @@ final class ZhiyinInputController: IMKInputController {
     private func finishMark() {
         guard let (marks, client) = pendingMark else { return }
         let mark = marks[selected].text
+        let fields = contextFields()
         clear()
-        insertMark(mark, client: client)
+        insertMark(mark, client: client, fields: fields)
     }
 
-    private func insertMark(_ mark: String, client: IMKTextInput) {
+    private func insertMark(_ mark: String, client: IMKTextInput, fields: [String: Any] = [:]) {
         insert(mark, client: client)
-        EngineClient.shared.send(["op": "commit_text", "text": mark])
+        EngineClient.shared.send(["op": "commit_text", "text": mark].merging(fields) { a, _ in a })
     }
 
     /// Finish the current word or pending punctuation before handing control back to the app.
@@ -800,9 +807,16 @@ final class ZhiyinInputController: IMKInputController {
             footer: footer, caret: caret)
     }
 
-    /// Reads what surrounds the cursor as a word starts (see contextFields);
-    /// in an empty field, a message starts (see ScreenReader).
-    private func readContext(_ client: IMKTextInput) {
+    /// Capture the cursor before marking text. After a commit on this same key,
+    /// the app may be behind, so let the engine keep its own record.
+    private func prepareContext(_ client: IMKTextInput, appBehind: Bool) {
+        if appBehind {
+            context = nil
+            contextAfter = nil
+            contextCut = nil
+            contextDeleted = 0
+            return
+        }
         let range = client.selectedRange()
         context = textBeforeCursor(client)
         contextAfter = textAfterCursor(client)
@@ -819,15 +833,6 @@ final class ZhiyinInputController: IMKInputController {
         text.unicodeScalars.allSatisfy {
             $0.properties.isWhitespace || "\u{FEFF}\u{200B}\u{200C}\u{200D}\u{2060}".unicodeScalars.contains($0)
         }
-    }
-
-    /// For a word started right after we inserted text, which the app may
-    /// not show yet: the engine keeps its own record instead.
-    private func forgetContext() {
-        context = nil
-        contextAfter = nil
-        contextCut = nil
-        contextDeleted = 0
     }
 
     /// What the engine is told about the text around the cursor: before it

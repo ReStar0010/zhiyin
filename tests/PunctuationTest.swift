@@ -1,9 +1,30 @@
 import Cocoa
 import InputMethodKit
 
+// Record the controller's requests without starting or contacting a ranking daemon.
+final class EngineClient {
+    static let shared = EngineClient()
+    private(set) var sent = [[String: Any]]()
+    func send(_ object: [String: Any]) { sent.append(object) }
+    func startServerIfNeeded() {}
+    private var generation = 0
+    func nextGeneration() -> Int {
+        generation += 1
+        return generation
+    }
+    func request(_ object: [String: Any], generation: Int, completion: ([String: Any]?) -> Void) {
+        send(object)
+        completion(["candidates": ["我"]])
+    }
+    func waitOrRequestSync(_ object: [String: Any], generation: Int) -> [String: Any]? {
+        fatalError("The test client answers immediately")
+    }
+}
+
 final class BlankDocument: NSObject, IMKTextInput {
     var text = ""
     var marked = ""
+    var suffix = ""
     func string(_ value: Any?) -> String { (value as? NSAttributedString)?.string ?? value as? String ?? "" }
     func insertText(_ value: Any!, replacementRange: NSRange) {
         text += string(value)
@@ -12,14 +33,14 @@ final class BlankDocument: NSObject, IMKTextInput {
     func setMarkedText(_ value: Any!, selectionRange: NSRange, replacementRange: NSRange) {
         marked = string(value)
     }
-    func selectedRange() -> NSRange { NSRange(location: length(), length: 0) }
+    func selectedRange() -> NSRange { NSRange(location: text.utf16.count, length: 0) }
     func markedRange() -> NSRange {
-        NSRange(location: marked.isEmpty ? NSNotFound : length(), length: marked.utf16.count)
+        NSRange(location: marked.isEmpty ? NSNotFound : text.utf16.count, length: marked.utf16.count)
     }
     func attributedSubstring(from range: NSRange) -> NSAttributedString! {
-        NSAttributedString(string: (text as NSString).substring(with: range))
+        NSAttributedString(string: ((text + suffix) as NSString).substring(with: range))
     }
-    func length() -> Int { text.utf16.count }
+    func length() -> Int { (text + suffix).utf16.count }
     func characterIndex(
         for point: NSPoint, tracking mappingMode: IMKLocationToOffsetMappingMode,
         inMarkedRange: UnsafeMutablePointer<ObjCBool>!
@@ -39,12 +60,12 @@ final class BlankDocument: NSObject, IMKTextInput {
     func supportsProperty(_ property: TSMDocumentPropertyTag) -> Bool { false }
     func uniqueClientIdentifierString() -> String! { "BlankDocument" }
     func string(from range: NSRange, actualRange: NSRangePointer!) -> String! {
-        (text as NSString).substring(with: range)
+        ((text + suffix) as NSString).substring(with: range)
     }
     func firstRect(forCharacterRange aRange: NSRange, actualRange: NSRangePointer!) -> NSRect { .zero }
 }
 
-// Keep the test client away from the live ranking socket.
+// Isolate the input menu preferences.
 guard let home = ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"],
     URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath()
         == URL(fileURLWithPath: home).resolvingSymlinksInPath()
@@ -92,6 +113,8 @@ precondition(controller.menu().item(withTitle: candidates)?.state == .off)
 precondition(controller.menu().item(withTitle: numbers) == nil)
 comma()
 expect("，")
+// Direct punctuation keeps the original request, with no cursor snapshot.
+precondition(EngineClient.shared.sent.last as? [String: String] == ["op": "commit_text", "text": "，"])
 press("\r", code: 36, handled: false)
 document.text = ""
 
@@ -176,4 +199,72 @@ toggle(candidates)
 expect("（）、")
 press("\r", code: 36, handled: false)
 expect("（）、")
+
+// Delete a character in the middle of a document, then type punctuation and
+// Zhuyin without pressing Enter. The mark must carry the pre-insertion context.
+toggle(candidates)
+document.text = "左邊我"
+document.suffix = "右側"
+press("\u{7f}", code: 51, handled: false)
+document.text = "左邊"
+let start = EngineClient.shared.sent.count
+comma()
+press("j", code: 38)
+expect("左邊，", marked: "ㄨ")
+let requests = Array(EngineClient.shared.sent.dropFirst(start))
+precondition(requests.count == 2)
+let mark = requests[0]
+precondition(mark["op"] as? String == "commit_text" && mark["text"] as? String == "，")
+precondition(mark["context"] as? String == "左邊" && mark["after"] as? String == "右側",
+             "Unexpected mark request: \(mark)")
+precondition(mark["deleted"] as? Int == 1 && mark["cut"] as? Bool == false)
+let rank = requests[1]
+precondition(rank["op"] as? String == "rank" && rank["context"] is NSNull && rank["after"] is NSNull)
+press("\u{1b}", code: 53)
+document.suffix = ""
+
+// Committing another word or mark on the same key makes the app's snapshot stale.
+let beforeComma: [(String, UInt16, NSEvent.ModifierFlags, String)] = [
+    ("j", 38, [], "我"), ("A", 0, .shift, "A"), ("?", 44, .shift, "？"),
+]
+for (key, code, flags, prefix) in beforeComma {
+    document.text = ""
+    press(key, code: code, flags: flags)
+    comma()
+    press("\r", code: 36)
+    expect(prefix + "，")
+    let request = EngineClient.shared.sent.last!
+    precondition(request["text"] as? String == "，" && request["context"] is NSNull)
+    precondition(request["after"] is NSNull && request["deleted"] as? Int == 0)
+}
+
+// Keypad digits and Shift+arrows pass through after the mark is accepted.
+document.text = ""
+toggle(numbers)
+comma()
+press("2", code: 84, flags: .numericPad, handled: false)
+expect("，")
+for code in UInt16(123)...126 {
+    document.text = ""
+    comma()
+    press("", code: code, flags: [.numericPad, .shift], handled: false)
+    expect("，")
+}
+comma()
+press("", code: 125, flags: .numericPad)
+expect("，", marked: "、")
+press("\t", code: 48, flags: .shift)
+expect("，", marked: "，")
+let beforeCancel = EngineClient.shared.sent.count
+press("\u{f728}", code: 117, flags: .function)
+expect("，")
+precondition(EngineClient.shared.sent.count == beforeCancel)
+
+let primaryMarks = Set(Punctuation.primary.values)
+precondition(primaryMarks.count == 12)
+for first in primaryMarks {
+    let choices = Punctuation.candidates(for: first)
+    precondition(choices.first?.text == first && choices.count <= 9)
+    precondition(choices.allSatisfy { !$0.name.isEmpty && $0.name != $0.text })
+}
 print("OK")

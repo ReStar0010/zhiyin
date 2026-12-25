@@ -165,7 +165,7 @@ private final class PunctuationRow: NSButton {
     override func draw(_ dirtyRect: NSRect) {
         let active = state == .on || isHighlighted
         if active {
-            NSColor.systemBlue.setFill()
+            NSColor.selectedContentBackgroundColor.setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 2), xRadius: 12, yRadius: 12).fill()
         } else if separator {
             NSColor.labelColor.withAlphaComponent(0.12).setFill()
@@ -173,7 +173,7 @@ private final class PunctuationRow: NSButton {
         }
         func drawText(_ string: String, x: CGFloat, font: NSFont, color: NSColor) {
             let attrs: [NSAttributedString.Key: Any] = [
-                .font: font, .foregroundColor: active ? NSColor.white : color,
+                .font: font, .foregroundColor: active ? NSColor.alternateSelectedControlTextColor : color,
             ]
             let s = string as NSString
             let y = floor((bounds.height - s.size(withAttributes: attrs).height) / 2)

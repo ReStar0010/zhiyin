@@ -117,20 +117,22 @@ it in `data/corpora/ptt/`); `server.log` records each step's time.
 ## Punctuation candidates on macOS
 
 By default, the keys above insert punctuation immediately. Turn on
-**標點符號選字** in the input menu to show a vertical list with a blue highlight.
+**標點符號選字** in the input menu to show a vertical list. The current choice
+is highlighted using the system selection color.
 Turning it off accepts any highlighted mark and restores direct input.
 Shift+9 and Shift+0 then pass through to the app as ordinary parentheses.
 
-The punctuation list uses the local macOS Chinese input method's alternatives
-and Traditional Chinese descriptions. A built-in list is available if macOS
-moves the files. Shift+comma shows **，** highlighted above **、**, a full-width
-space, **《**, **〈** and **＜**. Shift+period has nine choices, including **⋯⋯**.
+The built-in lists offer up to nine choices with Traditional Chinese names.
+Shift+comma shows **，** highlighted above **、**, a full-width space, **《**,
+**〈** and **＜**. Shift+period has nine choices, including **⋯⋯**.
 Shift+9 and Shift+0 open the lists for **（** and **）**.
 
 Click a row or press its number to insert it directly. Turn off **用數字鍵選標點**
 in the input menu to let the top number row start the next Zhuyin word instead.
-Tab or the arrow keys move the highlight. Enter confirms the selected mark
-once, and a second Enter goes to the document. Esc or Backspace cancels the
+Tab and the arrow keys move the highlight. Shift+Tab goes backwards.
+Keypad digits and Shift+arrow keys accept the current mark and pass through
+to the app. Enter confirms the selected mark once, and a second Enter goes
+to the document. Esc, Backspace or forward Delete (Fn+Delete) cancels the
 pending mark. Typing more Zhuyin or another mark accepts the current one
 and continues. While selecting a Zhuyin word, Shift+1 still chooses the first
 word. Once a punctuation menu is open, Shift+1 types **！** so **？！** works.
