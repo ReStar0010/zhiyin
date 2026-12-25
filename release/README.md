@@ -110,16 +110,17 @@ n-gram loaded.
   loads it for the console user. macOS shows a notification that 知音 added
   a background item. (The app registering its own agent with SMAppService
   answered "not found" for an app in `/Library/Input Methods`.) It clears
-  System Settings' cache of input sources, and last it loads a one-shot job
-  in the user's session, `org.zhiyin.register`
-  (`Contents/Resources/org.zhiyin.register.plist`). Its
-  `Zhiyin --register-later` waits 10 s for the installer to finish, registers
-  and enables 知音 unless the user already has it, and starts the input
-  method, which macOS does not always restart by itself after an update.
-- On macOS 26 enabling an input source only asks: System Settings opens and
-  the user confirms. So the job asks once, and nothing quits System Settings
-  after it. On a first install macOS may still list 知音 only after the user
-  logs out and back in; the installer's last page says both.
+  the user's `com.apple.IntlDataCache*` files, refreshes `TextInputMenuAgent`
+  and `TextInputSwitcher`, and loads a one-shot job in the user's session,
+  `org.zhiyin.register` (`Contents/Resources/org.zhiyin.register.plist`). Its
+  `Zhiyin --register-later` waits for `installd` to finish, clears HIToolbox's
+  `AppleIntlFileCacheModificationDatePasteboard` cache and per-user
+  `IntlDataCache*`, registers 知音 with TIS, restarts the input-menu agents,
+  enables 知音 unless the user already has it, and starts the input method
+  after the helper process exits.
+- On macOS 26 enabling a third-party input source opens System Settings so
+  the user can confirm adding 知音 (or add it under Input Sources -> `+` ->
+  Traditional Chinese, which immediately lists 知音 without a logout).
 - After an update, an app that was already open may still talk to the stopped
   input method and take no input until 知音 is selected again in it (or the
   app is restarted); the last page says that too.

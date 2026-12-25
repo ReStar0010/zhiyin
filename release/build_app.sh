@@ -98,6 +98,14 @@ plutil -replace CFBundleVersion -string "$VERSION" "$PLIST"
 plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS" "$PLIST"
 plutil -lint "$PLIST" >/dev/null
 swift "$MAC/make_icon.swift" "$RES/icon.tiff"
+for loc in zh-Hant zh_TW en; do
+  mkdir -p "$RES/$loc.lproj"
+  cat > "$RES/$loc.lproj/InfoPlist.strings" <<'STRINGS'
+CFBundleName = "知音";
+CFBundleDisplayName = "知音";
+"org.zhiyin.inputmethod.Zhiyin" = "知音";
+STRINGS
+done
 cp "$HERE/LaunchAgents/org.zhiyin.engine.app.plist" "$HERE/LaunchAgents/org.zhiyin.register.plist" "$RES/"
 plutil -lint "$RES/org.zhiyin.engine.app.plist" "$RES/org.zhiyin.register.plist" >/dev/null
 

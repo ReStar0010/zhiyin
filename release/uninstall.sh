@@ -54,7 +54,22 @@ if [ -d "$APP" ]; then
   sudo rm -rf "$APP" || { echo "could not delete $APP" >&2; exit 1; }
 fi
 sudo rm -f /Library/LaunchAgents/org.zhiyin.engine.app.plist
+sudo touch "/Library/Input Methods" 2>/dev/null || true
 sudo pkgutil --forget org.zhiyin.inputmethod.pkg >/dev/null 2>&1 || true
+
+USER_CACHE="$(getconf DARWIN_USER_CACHE_DIR 2>/dev/null || true)"
+USER_CACHE="${USER_CACHE%/}"
+if [ -n "$USER_CACHE" ] && [ -d "$USER_CACHE" ]; then
+  if pgrep -u "$(id -u)" -x KeyboardSettings >/dev/null 2>&1; then
+    osascript -e 'tell application "System Settings" to quit' >/dev/null 2>&1 || true
+    sleep 0.5
+    pkill -u "$(id -u)" -x KeyboardSettings 2>/dev/null || true
+  fi
+  rm -f -- "$USER_CACHE"/com.apple.IntlDataCache* "$USER_CACHE"/*/com.apple.IntlDataCache* 2>/dev/null || true
+  pkill -u "$(id -u)" -x TextInputMenuAgent 2>/dev/null || true
+  pkill -u "$(id -u)" -x TextInputSwitcher 2>/dev/null || true
+  pkill -u "$(id -u)" -x CursorUIViewService 2>/dev/null || true
+fi
 
 # Reads one string setting of config.json ("" if absent or not a string).
 setting() {

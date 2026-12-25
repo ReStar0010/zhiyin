@@ -225,7 +225,7 @@ Write-Output "安裝完成！請重新啟動 PIME（或重新登入 Windows）�
 Write-Output "如需移除：執行 $InstallDir\uninstall.bat。"
 Read-Host "按 Enter 結束"
 '@
-    Set-Content -Path (Join-Path $Stage "install.ps1") -Value $InstallPs1 -Encoding UTF8
+    Set-Content -Path (Join-Path $Stage "install.ps1") -Value $InstallPs1 -Encoding utf8BOM
 
     $UninstallPs1 = @'
 # Uninstall 知音 (Zhiyin) standalone bundle for Windows.
@@ -276,7 +276,7 @@ if ($Purge -and (Test-Path $userData)) {
 }
 Read-Host "按 Enter 結束"
 '@
-    Set-Content -Path (Join-Path $Stage "uninstall.ps1") -Value $UninstallPs1 -Encoding UTF8
+    Set-Content -Path (Join-Path $Stage "uninstall.ps1") -Value $UninstallPs1 -Encoding utf8BOM
 
     Set-Content -Path (Join-Path $Stage "install.bat") -Value "@echo off`r`npowershell -ExecutionPolicy Bypass -File `"%~dp0install.ps1`"`r`n" -Encoding ASCII
     Set-Content -Path (Join-Path $Stage "uninstall.bat") -Value "@echo off`r`npowershell -ExecutionPolicy Bypass -File `"%~dp0uninstall.ps1`" %*`r`n" -Encoding ASCII

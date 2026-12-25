@@ -27,6 +27,14 @@ plutil -replace CFBundleVersion -string "$(date +%Y%m%d%H%M%S)" "$APP/Contents/I
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
 swift "$HERE/make_icon.swift" "$APP/Contents/Resources/icon.tiff"
+for loc in zh-Hant zh_TW en; do
+  mkdir -p "$APP/Contents/Resources/$loc.lproj"
+  cat > "$APP/Contents/Resources/$loc.lproj/InfoPlist.strings" <<'STRINGS'
+CFBundleName = "知音";
+CFBundleDisplayName = "知音";
+"org.zhiyin.inputmethod.Zhiyin" = "知音";
+STRINGS
+done
 codesign --force --sign - "$APP"
 echo "built $APP"
 if [ -d "/Library/Input Methods/Zhiyin.app" ]; then

@@ -20,6 +20,8 @@
 	</array>
 	<key>LimitLoadToSessionType</key>
 	<string>Aqua</string>
+	<key>AbandonProcessGroup</key>
+	<true/>
 	<key>RunAtLoad</key>
 	<true/>
 </dict>
